@@ -188,9 +188,24 @@ fn ssg_scan_page_header(abs_path: string, rel_path: string, collection: string, 
         url = "/" + collection + "/" + slug + ".html"
     else:
         url = _doc_resolve_permalink_parts(permalink_tmpl, perm_override, date, slug, collection, cats, rel_path)
-    outp := ssg_url_to_dist_path(dist_dir, url)
     dict_free(fm.list_keys)
-    return SsgPageHeader(SsgPageSource(abs_path, rel_path, collection, url, outp, 0), fm.fields, title, author, date, layout, tags, cats, slug, desc, lang, excerpt, ssg_estimate_reading_time(wc), is_draft)
+    hdr := SsgPageHeader()
+    dict_free(hdr.fm_fields)
+    hdr.source = SsgPageSource(abs_path, rel_path, collection, url, "", 0)
+    hdr.fm_fields = fm.fields
+    hdr.title = title
+    hdr.author = author
+    hdr.date = date
+    hdr.layout = layout
+    hdr.tags = tags
+    hdr.categories = cats
+    hdr.slug = slug
+    hdr.description = desc
+    hdr.lang = lang
+    hdr.plain_excerpt = excerpt
+    hdr.reading_time_min = ssg_estimate_reading_time(wc)
+    hdr.is_draft = is_draft
+    return hdr
 
 fn ssg_count_words(text: string) -> int:
     tlen := string_length(text)
@@ -210,7 +225,7 @@ fn ssg_count_words(text: string) -> int:
         i = i + 1
     return words
 
-fn _doc_get_meta(fm: FrontmatterData, k: string, fallback: string) -> string:
+fn _doc_get_meta(&fm: FrontmatterData, k: string, fallback: string) -> string:
     if fm.fields.has(k) == 1:
         v := fm.fields[k]
         if string_length(v) > 0:
@@ -282,6 +297,7 @@ fn _doc_resolve_permalink_parts(template_str: string, perm_override: string, dat
             yr = dparts[0]
             mo = dparts[1]
             dy = dparts[2]
+        list_free(dparts)
 
     url = ssg_replace_all(url, ":year", yr)
     url = ssg_replace_all(url, ":month", mo)
@@ -302,7 +318,7 @@ fn _doc_resolve_permalink_parts(template_str: string, perm_override: string, dat
         url = "/" + url
     return url
 
-fn ssg_resolve_permalink(template_str: string, doc: SsgRichDoc) -> string:
+fn ssg_resolve_permalink(template_str: string, &doc: SsgRichDoc) -> string:
     let mut perm_override: string = ""
     if doc.fm.fields.has("permalink") == 1:
         perm_override = doc.fm.fields["permalink"]
@@ -324,18 +340,20 @@ fn ssg_url_to_dist_path(dist_dir: string, url: string) -> string:
 // Legacy compatibility API for test_ssg.cl
 fn ssg_load_cld(filepath: string, rel_out: string) -> SsgDocument:
     base_cld := cld_parse_file(filepath)
-    body_html := cld_render_blocks(base_cld)
-    return SsgDocument(base_cld, filepath, rel_out, body_html, "", 0)
+    d := SsgDocument(base_cld, filepath, rel_out, "", "", 0)
+    d.html_body = cld_render_blocks(d.cld)
+    return d
 
-fn ssg_doc_to_binary(doc: SsgDocument) -> string:
+fn ssg_doc_to_binary(&doc: SsgDocument) -> string:
     return cld_pack(doc.cld)
 
 fn ssg_doc_from_binary(raw_bytes: string, filepath: string, rel_out: string) -> SsgDocument:
     base_cld := cld_unpack(raw_bytes)
-    body_html := cld_render_blocks(base_cld)
-    return SsgDocument(base_cld, filepath, rel_out, body_html, "", 1)
+    d := SsgDocument(base_cld, filepath, rel_out, "", "", 1)
+    d.html_body = cld_render_blocks(d.cld)
+    return d
 
-fn ssg_rich_to_binary(doc: SsgRichDoc) -> string:
+fn ssg_rich_to_binary(&doc: SsgRichDoc) -> string:
     sb := sb_new_cap(512)
     sb_append(sb, "CLD/2.0\n")
     sb_append(sb, "TITLE\t" + ssg_escape_json(doc.title) + "\n")

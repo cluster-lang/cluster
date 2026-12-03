@@ -22,7 +22,7 @@ model IslandRegistry:
     definitions: vector[IslandDefinition]
     by_name: dict[string, int]
 
-fn _islands_register(reg: IslandRegistry, name: string, html: string, js: string, wasm_src: string) -> void:
+fn _islands_register(&reg: IslandRegistry, name: string, html: string, js: string, wasm_src: string) -> void:
     idx := len(reg.definitions)
     reg.definitions.push(IslandDefinition(name, html, js, wasm_src, ""))
     reg.by_name[name] = idx
@@ -46,11 +46,11 @@ fn islands_registry_new() -> IslandRegistry:
 
     return reg
 
-fn islands_discover_custom(reg: IslandRegistry, site_dir: string, dist_dir: string, wasm_enabled: int, dir_cache: dict[string, int]) -> void:
+fn islands_discover_custom(&reg: IslandRegistry, site_dir: string, dist_dir: string, wasm_enabled: int, &dir_cache: dict[string, int]) -> void:
     isl_dir := ssg_path_join(site_dir, "islands")
     if fs_is_dir(isl_dir) == 0:
         return
-    let mut exts: vector[string] = []
+    let exts: vector[string] = []
     exts.push(".cl")
     exts.push(".js")
     scan := fs_walk_tree(isl_dir, exts)
@@ -79,7 +79,7 @@ fn islands_discover_custom(reg: IslandRegistry, site_dir: string, dist_dir: stri
             _islands_register(reg, iname, tmpl, loader_js, wasm_url)
         i = i + 1
 
-fn islands_has_active_islands(doc: CldDoc) -> int:
+fn islands_has_active_islands(&doc: CldDoc) -> int:
     let mut i: int = 0
     while i < len(doc.islands):
         if doc.islands[i].directive != "zero-js":
@@ -97,8 +97,8 @@ fn _islands_wrap_directive(directive: string, js_code: string, target_id: string
         return "if(window.matchMedia(" + "\"" + ssg_escape_json(mq) + "\"" + ").matches){" + js_code + "}"
     return js_code
 
-fn islands_hydrate_v2(reg: IslandRegistry, tags: vector[IslandTag], html: string, view_transitions: int) -> string:
-    let mut out: string = html
+fn islands_hydrate_v2(&reg: IslandRegistry, &tags: vector[IslandTag], html: string, view_transitions: int) -> string:
+    let out: string = html
     sb_js := sb_new_cap(256)
     seen_js := dict[string, int]()
 
@@ -147,10 +147,10 @@ fn islands_hydrate_v2(reg: IslandRegistry, tags: vector[IslandTag], html: string
     return out
 
 // Legacy compatibility wrapper for test_ssg.cl
-fn islands_hydrate_page(reg: IslandRegistry, doc: CldDoc, html: string) -> string:
+fn islands_hydrate_page(&reg: IslandRegistry, &doc: CldDoc, html: string) -> string:
     if len(doc.islands) == 0:
         return html
-    let mut tags: vector[IslandTag] = []
+    let tags: vector[IslandTag] = []
     let mut i: int = 0
     while i < len(doc.islands):
         di := doc.islands[i]

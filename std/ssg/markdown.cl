@@ -8,6 +8,7 @@
 // ==============================================================================
 
 import "src/strbuf.cl"
+import "src/highlight.cl"
 
 model TocEntry:
     level: int
@@ -54,96 +55,7 @@ fn _hl_is_type(word: string) -> int:
     return 0
 
 fn md_highlight_code(code: string, lang_raw: string) -> string:
-    lang := ssg_lower(ssg_trim(lang_raw))
-    if lang == "txt" or lang == "text" or lang == "plaintext":
-        return ssg_escape_html(code)
-    clen := string_length(code)
-    if clen == 0:
-        return ""
-    sb := sb_new_cap(clen * 2 + 32)
-    let mut i: int = 0
-    while i < clen:
-        b := byte_at(code, i)
-        // Line comment // or # (for py/sh/yaml/toml)
-        if b == 47 and i + 1 < clen and byte_at(code, i + 1) == 47:
-            let mut end_c: int = i
-            while end_c < clen and byte_at(code, end_c) != 10:
-                end_c = end_c + 1
-            sb_append(sb, "<span class=\"hl-cm\">")
-            sb_append(sb, ssg_escape_html(substring(code, i, end_c - i)))
-            sb_append(sb, "</span>")
-            i = end_c
-            continue
-        if b == 35 and (lang == "py" or lang == "python" or lang == "sh" or lang == "bash" or lang == "yaml" or lang == "yml" or lang == "toml"):
-            let mut end_c: int = i
-            while end_c < clen and byte_at(code, end_c) != 10:
-                end_c = end_c + 1
-            sb_append(sb, "<span class=\"hl-cm\">")
-            sb_append(sb, ssg_escape_html(substring(code, i, end_c - i)))
-            sb_append(sb, "</span>")
-            i = end_c
-            continue
-        // String literal "..." or '...'
-        if b == 34 or b == 39:
-            q := b
-            let mut end_s: int = i + 1
-            while end_s < clen:
-                sb_c := byte_at(code, end_s)
-                if sb_c == 92 and end_s + 1 < clen:
-                    end_s = end_s + 2
-                    continue
-                if sb_c == q or sb_c == 10:
-                    if sb_c == q:
-                        end_s = end_s + 1
-                    break
-                end_s = end_s + 1
-            sb_append(sb, "<span class=\"hl-str\">")
-            sb_append(sb, ssg_escape_html(substring(code, i, end_s - i)))
-            sb_append(sb, "</span>")
-            i = end_s
-            continue
-        // Numeric literal
-        if b >= 48 and b <= 57 and (i == 0 or _hl_is_ident_char(byte_at(code, i - 1)) == 0):
-            let mut end_n: int = i + 1
-            while end_n < clen:
-                nb := byte_at(code, end_n)
-                if (nb >= 48 and nb <= 57) or (nb >= 65 and nb <= 70) or (nb >= 97 and nb <= 102) or nb == 120 or nb == 88 or nb == 46 or nb == 95:
-                    end_n = end_n + 1
-                else:
-                    break
-            sb_append(sb, "<span class=\"hl-num\">")
-            sb_append(sb, ssg_escape_html(substring(code, i, end_n - i)))
-            sb_append(sb, "</span>")
-            i = end_n
-            continue
-        // Identifier / keyword / type
-        if (b >= 65 and b <= 90) or (b >= 97 and b <= 122) or b == 95:
-            let mut end_id: int = i + 1
-            while end_id < clen and _hl_is_ident_char(byte_at(code, end_id)) == 1:
-                end_id = end_id + 1
-            word := substring(code, i, end_id - i)
-            if _hl_is_keyword(lang, word) == 1:
-                sb_append(sb, "<span class=\"hl-kw\">")
-                sb_append(sb, ssg_escape_html(word))
-                sb_append(sb, "</span>")
-            elif _hl_is_type(word) == 1:
-                sb_append(sb, "<span class=\"hl-type\">")
-                sb_append(sb, ssg_escape_html(word))
-                sb_append(sb, "</span>")
-            else:
-                sb_append(sb, ssg_escape_html(word))
-            i = end_id
-            continue
-
-        // HTML escape single byte
-        if b == 38: sb_append(sb, "&amp;")
-        elif b == 60: sb_append(sb, "&lt;")
-        elif b == 62: sb_append(sb, "&gt;")
-        else: sb_append_byte(sb, b)
-        i = i + 1
-    out := sb_to_str(sb)
-    sb_free(sb)
-    return out
+    return hl_highlight_tokens(code, lang_raw)
 
 // ------------------------------------------------------------------------------
 // Attribute Parser Helper for <island ... /> & <Component ... />
@@ -349,7 +261,7 @@ fn _md_split_table_row(ln: string) -> vector[string]:
     if ssg_ends_with(t, "|") == 1 and string_length(t) > 0:
         t = substring(t, 0, string_length(t) - 1)
     raw_cells := ssg_split(t, "|")
-    let mut out: vector[string] = []
+    let out: vector[string] = []
     let mut i: int = 0
     while i < len(raw_cells):
         out.push(ssg_trim(raw_cells[i]))
@@ -387,7 +299,7 @@ fn _md_is_table_sep(ln: string) -> int:
 
 fn _md_parse_table_aligns(sep_ln: string) -> vector[string]:
     cells := _md_split_table_row(sep_ln)
-    let mut aligns: vector[string] = []
+    let aligns: vector[string] = []
     let mut i: int = 0
     while i < len(cells):
         c := ssg_trim(cells[i])
@@ -452,11 +364,12 @@ fn md_parse_and_render(body: string) -> MarkdownResult:
     lines := ssg_split_lines(body)
     n := len(lines)
     sb := sb_new_cap(string_length(body) * 2 + 256)
-    let mut toc: vector[TocEntry] = []
-    let mut islands: vector[IslandTag] = []
-    let mut clx_calls: vector[ClxTagCall] = []
-    let mut footnotes_ids: vector[string] = []
-    let mut footnotes_html: vector[string] = []
+    mr := MarkdownResult()
+    toc := mr.toc
+    islands := mr.islands
+    clx_calls := mr.clx_calls
+    let footnotes_ids: vector[string] = []
+    let footnotes_html: vector[string] = []
     let mut word_count: int = 0
     plain_sb := sb_new_cap(512)
 
@@ -638,10 +551,10 @@ fn md_parse_and_render(body: string) -> MarkdownResult:
             if lvl < string_length(t) and byte_at(t, lvl) == 32:
                 htxt := ssg_trim(substring(t, lvl + 1, string_length(t) - lvl - 1))
                 // Strip trailing optional ###
-                let mut clean_h: string = htxt
+                let clean_h: string = htxt
                 hid := ssg_slugify(clean_h)
                 toc.push(TocEntry(lvl, hid, clean_h))
-                word_count = word_count + len(ssg_split(clean_h, " "))
+                word_count = word_count + _md_count_words_inline(clean_h)
                 sb_append(sb, "<h" + str(lvl) + " id=\"" + hid + "\">" + md_render_inline(clean_h) + "<a class=\"heading-anchor\" href=\"#" + hid + "\" aria-hidden=\"true\">#</a></h" + str(lvl) + ">\n")
                 i = i + 1
                 continue
@@ -651,7 +564,7 @@ fn md_parse_and_render(body: string) -> MarkdownResult:
             nxt_t := ssg_trim(lines[i + 1])
             if string_length(nxt_t) >= 3 and (ssg_starts_with(nxt_t, "===") == 1 or ssg_starts_with(nxt_t, "---") == 1):
                 let mut is_setext: int = 1
-                let mut sep_ch: int = byte_at(nxt_t, 0)
+                let sep_ch: int = byte_at(nxt_t, 0)
                 let mut si: int = 0
                 while si < string_length(nxt_t):
                     if byte_at(nxt_t, si) != sep_ch:
@@ -724,8 +637,8 @@ fn md_parse_and_render(body: string) -> MarkdownResult:
         is_ul := ssg_starts_with(t, "- ") == 1 or ssg_starts_with(t, "* ") == 1 or ssg_starts_with(t, "+ ") == 1
         is_ol := _md_is_ol_prefix(t, ol_body) == 1
         if is_ul or is_ol:
-            let mut stack_tags: vector[string] = []
-            let mut stack_depths: vector[int] = []
+            let stack_tags: vector[string] = []
+            let stack_depths: vector[int] = []
             while i < n:
                 lt := ssg_trim(lines[i])
                 if string_length(lt) == 0:
@@ -771,13 +684,15 @@ fn md_parse_and_render(body: string) -> MarkdownResult:
                     sb_append(sb, "<li class=\"task-list-item\"><input type=\"checkbox\" disabled /> " + md_render_inline(rest) + "</li>\n")
                 else:
                     sb_append(sb, "<li>" + md_render_inline(item_txt) + "</li>\n")
-                word_count = word_count + len(ssg_split(item_txt, " "))
+                word_count = word_count + _md_count_words_inline(item_txt)
                 i = i + 1
 
             while len(stack_tags) > 0:
                 ctag := stack_tags.pop()
                 stack_depths.pop()
                 sb_append(sb, "</" + ctag + ">\n")
+            list_free(stack_tags)
+            list_free(stack_depths)
             continue
 
         // 13. Raw HTML Block Passthrough (<div>, <section>, <details>, <style>, <script>, etc.)
@@ -827,11 +742,20 @@ fn md_parse_and_render(body: string) -> MarkdownResult:
     sb_free(sb)
     let mut excerpt: string = sb_to_str(plain_sb)
     sb_free(plain_sb)
+    list_free(lines)
+    list_free(footnotes_ids)
+    list_free(footnotes_html)
     if string_length(excerpt) > 180:
         excerpt = substring(excerpt, 0, 177) + "..."
-    return MarkdownResult(html_out, toc, islands, clx_calls, word_count, excerpt)
+    mr.html = html_out
+    mr.toc = toc
+    mr.islands = islands
+    mr.clx_calls = clx_calls
+    mr.word_count = word_count
+    mr.plain_excerpt = excerpt
+    return mr
 
-fn md_toc_to_html(toc: vector[TocEntry]) -> string:
+fn md_toc_to_html(&toc: vector[TocEntry]) -> string:
     if len(toc) == 0:
         return ""
     sb := sb_new_cap(256)

@@ -6,7 +6,8 @@
 //              FNV-1a hashing, HTML/JSON/XML escaping, and path utilities.
 // ==============================================================================
 
-import c "time.h"
+extern fn time(t: ptr) -> int
+extern fn clock_gettime(clk_id: int, ts: ptr) -> int
 
 model StrBuf:
     buf: ptr
@@ -24,7 +25,7 @@ fn sb_new_cap(init_cap: int) -> StrBuf:
 fn sb_new() -> StrBuf:
     return sb_new_cap(256)
 
-fn sb_ensure(sb: StrBuf, extra: int) -> void:
+fn sb_ensure(&sb: StrBuf, extra: int) -> void:
     needed := sb.len + extra + 1
     if needed <= sb.cap:
         return
@@ -34,13 +35,13 @@ fn sb_ensure(sb: StrBuf, extra: int) -> void:
     sb.buf = mem_realloc(sb.buf, ncap)
     sb.cap = ncap
 
-fn sb_append_byte(sb: StrBuf, b: int) -> void:
+fn sb_append_byte(&sb: StrBuf, b: int) -> void:
     sb_ensure(sb, 1)
     ptr_write_u8(ptr_add(sb.buf, sb.len), b)
     sb.len = sb.len + 1
     ptr_write_u8(ptr_add(sb.buf, sb.len), 0)
 
-fn sb_append(sb: StrBuf, s: string) -> void:
+fn sb_append(&sb: StrBuf, s: string) -> void:
     slen := string_length(s)
     if slen <= 0:
         return
@@ -49,7 +50,7 @@ fn sb_append(sb: StrBuf, s: string) -> void:
     sb.len = sb.len + slen
     ptr_write_u8(ptr_add(sb.buf, sb.len), 0)
 
-fn sb_append_slice(sb: StrBuf, s: string, start: int, count: int) -> void:
+fn sb_append_slice(&sb: StrBuf, s: string, start: int, count: int) -> void:
     if count <= 0:
         return
     slen := string_length(s)
@@ -65,10 +66,10 @@ fn sb_append_slice(sb: StrBuf, s: string, start: int, count: int) -> void:
     sb.len = sb.len + cnt
     ptr_write_u8(ptr_add(sb.buf, sb.len), 0)
 
-fn sb_append_int(sb: StrBuf, v: int) -> void:
+fn sb_append_int(&sb: StrBuf, v: int) -> void:
     sb_append(sb, str(v))
 
-fn sb_to_str(sb: StrBuf) -> string:
+fn sb_to_str(&sb: StrBuf) -> string:
     if sb.len <= 0:
         return ""
     p: ptr := int_to_ptr(arena_alloc(sb.len + 1))
@@ -76,7 +77,7 @@ fn sb_to_str(sb: StrBuf) -> string:
     ptr_write_u8(ptr_add(p, sb.len), 0)
     return str_from_parts(p, sb.len)
 
-fn sb_free(sb: StrBuf) -> void:
+fn sb_free(&sb: StrBuf) -> void:
     if sb.buf != null:
         mem_free(sb.buf)
         sb.buf = null
@@ -88,7 +89,12 @@ fn sb_free(sb: StrBuf) -> void:
 // ------------------------------------------------------------------------------
 
 fn ssg_clock_us() -> int:
-    return clock()
+    ts := mem_alloc(16)
+    clock_gettime(1, ts)
+    sec := ptr_read(ts)
+    nsec := ptr_read(ptr_add(ts, 8))
+    mem_free(ts)
+    return sec * 1000000 + nsec / 1000
 
 fn ssg_time_sec() -> int:
     return time(null)
@@ -241,7 +247,7 @@ fn ssg_upper(s: string) -> string:
     return out
 
 fn ssg_split(text: string, delim: string) -> vector[string]:
-    let mut parts: vector[string] = []
+    let parts: vector[string] = []
     tlen := string_length(text)
     dlen := string_length(delim)
     if dlen == 0:
@@ -261,7 +267,7 @@ fn ssg_split(text: string, delim: string) -> vector[string]:
     return parts
 
 fn ssg_split_lines(text: string) -> vector[string]:
-    let mut lines: vector[string] = []
+    let lines: vector[string] = []
     tlen := string_length(text)
     let mut start: int = 0
     let mut i: int = 0
@@ -316,6 +322,16 @@ fn ssg_escape_html(s: string) -> string:
     slen := string_length(s)
     if slen == 0:
         return ""
+    let mut needs: int = 0
+    let mut k: int = 0
+    while k < slen:
+        bk := byte_at(s, k)
+        if bk == 38 or bk == 60 or bk == 62 or bk == 34 or bk == 39:
+            needs = 1
+            break
+        k = k + 1
+    if needs == 0:
+        return s
     sb := sb_new_cap(slen + 16)
     let mut i: int = 0
     while i < slen:
@@ -341,6 +357,16 @@ fn ssg_escape_json(s: string) -> string:
     slen := string_length(s)
     if slen == 0:
         return ""
+    let mut needs: int = 0
+    let mut k: int = 0
+    while k < slen:
+        bk := byte_at(s, k)
+        if bk == 34 or bk == 92 or bk < 32:
+            needs = 1
+            break
+        k = k + 1
+    if needs == 0:
+        return s
     sb := sb_new_cap(slen + 16)
     let mut i: int = 0
     while i < slen:

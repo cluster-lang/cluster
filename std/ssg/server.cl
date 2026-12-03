@@ -90,7 +90,7 @@ fn _srv_resolve_dist_file(dist_dir: string, req_path_raw: string) -> string:
         return cand_html
     return ""
 
-fn ssg_handle_http(srv: SsgServer, raw_http: string) -> string:
+fn ssg_handle_http(&srv: SsgServer, raw_http: string) -> string:
     srv.total_requests = srv.total_requests + 1
     req_path := ssg_parse_request_path(raw_http)
 

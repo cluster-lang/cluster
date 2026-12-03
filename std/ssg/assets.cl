@@ -321,10 +321,10 @@ fn assets_probe_image_dims(img_path: string, &w_out: int, &h_out: int) -> int:
 // Static Asset Pipeline Runner + Fingerprinting + Pre-compression
 // ------------------------------------------------------------------------------
 
-fn assets_process_all(site_dir: string, dist_dir: string, minify: int, hash_assets: int, compress: int, dir_cache: dict[string, int]) -> AssetManifest:
+fn assets_process_all(site_dir: string, dist_dir: string, minify: int, hash_assets: int, compress: int, &dir_cache: dict[string, int]) -> AssetManifest:
     man := asset_manifest_new()
     z := ssg_zlib_init()
-    let mut static_roots: vector[string] = []
+    let static_roots: vector[string] = []
     static_roots.push(ssg_path_join(site_dir, "static"))
     static_roots.push(ssg_path_join(site_dir, "assets"))
     static_roots.push(ssg_path_join(site_dir, "public"))
@@ -371,8 +371,8 @@ fn assets_process_all(site_dir: string, dist_dir: string, minify: int, hash_asse
                     man.bytes_written = man.bytes_written + string_length(content)
                     man.files_copied = man.files_copied + 1
                     if compress == 1:
-                        if ssg_gzip_write(z, dst_path + ".gz", content) != 0:
-                            sys_run("gzip -kf -9 \"" + dst_path + "\" 2>/dev/null || true")
+                        ssg_gzip_write(z, dst_path + ".gz", content)
+                        ssg_brotli_write(dst_path + ".br", content)
                 else:
                     let mut dst_sub: string = rel
                     if root_base != "public":
@@ -390,7 +390,7 @@ fn assets_process_all(site_dir: string, dist_dir: string, minify: int, hash_asse
         ri = ri + 1
     return man
 
-fn _assets_inject_img_dims(html: string, man: AssetManifest) -> string:
+fn _assets_inject_img_dims(html: string, &man: AssetManifest) -> string:
     if ssg_contains(html, "<img") == 0:
         return html
     dk := man.img_dims.keys()
@@ -433,16 +433,24 @@ fn _assets_inject_img_dims(html: string, man: AssetManifest) -> string:
                                 out_tag = substring(tag, 0, tlen - 2) + ins + " />"
                             else:
                                 out_tag = substring(tag, 0, tlen - 1) + ins + ">"
+                            // Wrap raster static images with responsive <picture><source srcset=...webp>
+                            if ssg_ends_with(src_u, ".png") == 1 or ssg_ends_with(src_u, ".jpg") == 1 or ssg_ends_with(src_u, ".jpeg") == 1:
+                                dot_i := string_length(src_u) - 4
+                                if ssg_ends_with(src_u, ".jpeg") == 1:
+                                    dot_i = string_length(src_u) - 5
+                                if dot_i > 0:
+                                    webp_u := substring(src_u, 0, dot_i) + ".webp"
+                                    out_tag = "<picture><source srcset=\"" + ssg_escape_html(webp_u) + "\" type=\"image/webp\">" + out_tag + "</picture>"
         sb_append(sb, out_tag)
         pos = end_tag + 1
     out := sb_to_str(sb)
     sb_free(sb)
     return out
 
-fn assets_rewrite_html_urls(html: string, man: AssetManifest) -> string:
+fn assets_rewrite_html_urls(html: string, &man: AssetManifest) -> string:
     if man.files_copied == 0:
         return _assets_inject_img_dims(html, man)
-    let mut out: string = html
+    let out: string = html
     keys := man.url_map.keys()
     let mut i: int = 0
     while i < len(keys):

@@ -10,7 +10,9 @@ import "src/cli.cl"
 import "src/importer.cl"
 import "src/builder.cl"
 
-fn _main_apply_cli_flags(cfg: SsgConfig, start_idx: int, argc: int) -> void:
+extern fn mallopt(param: int, value: int) -> int
+
+fn _main_apply_cli_flags(&cfg: SsgConfig, start_idx: int, argc: int) -> void:
     let mut i: int = start_idx
     while i < argc:
         arg := sys_arg(i)
@@ -39,6 +41,7 @@ fn _main_apply_cli_flags(cfg: SsgConfig, start_idx: int, argc: int) -> void:
         i = i + 1
 
 fn main() -> int:
+    mallopt(-8, 2)
     argc := sys_argc()
     cfg := config_load(".")
 
@@ -135,18 +138,22 @@ fn main() -> int:
     if cmd == "bench":
         let mut n_pages: int = 500
         let mut on_disk: int = 0
+        let mut bench_threads: int = 8
         let mut i: int = 1
         while i < argc:
             a := sys_arg(i)
             if a == "--pages" and i + 1 < argc:
                 i = i + 1
                 n_pages = ssg_parse_int(sys_arg(i), 500)
+            elif a == "--threads" and i + 1 < argc:
+                i = i + 1
+                bench_threads = ssg_parse_int(sys_arg(i), 8)
             elif a == "--disk":
                 on_disk = 1
             elif ssg_parse_int(a, -1) > 0:
                 n_pages = ssg_parse_int(a, 500)
             i = i + 1
-        return cli_run_bench(n_pages, on_disk)
+        return cli_run_bench(n_pages, on_disk, bench_threads)
 
     // Unknown flag-only call (e.g. cluster-ssg --binary) -> build with flags
     if ssg_starts_with(cmd, "--") == 1:

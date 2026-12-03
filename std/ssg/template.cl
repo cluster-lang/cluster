@@ -7,7 +7,7 @@
 import "src/template_v2.cl"
 import "src/document.cl"
 
-fn template_render_page(tr: TemplateRegistry, doc: SsgDocument, site_name: string, site_tagline: string) -> string:
+fn template_render_page(&tr: TemplateRegistry, &doc: SsgDocument, site_name: string, site_tagline: string) -> string:
     vars := dict[string, string]()
     vars["title"] = doc.cld.meta.title
     vars["author"] = doc.cld.meta.author
@@ -34,4 +34,4 @@ fn template_render_page(tr: TemplateRegistry, doc: SsgDocument, site_name: strin
     let mut ln: string = doc.cld.meta.layout
     if string_length(ln) == 0:
         ln = "default"
-    return template_v2_render(tr, ln, doc.html_body, vars, ctx)
+    return template_v2_render(tr, ln, doc.html_body, ctx.vars, ctx)
