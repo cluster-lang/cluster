@@ -43,7 +43,7 @@ fn _cfg_parse_bool(val: string, fallback: int) -> int:
         return 0
     return fallback
 
-fn _cfg_apply_kv(cfg: SsgConfig, k_raw: string, v_raw: string) -> void:
+fn _cfg_apply_kv(&cfg: SsgConfig, k_raw: string, v_raw: string) -> void:
     k := ssg_lower(ssg_trim(k_raw))
     v := ssg_strip_quotes(v_raw)
     if string_length(k) == 0:
@@ -104,7 +104,7 @@ fn _cfg_apply_kv(cfg: SsgConfig, k_raw: string, v_raw: string) -> void:
     elif k == "collections":
         cfg.collections = v
 
-fn _cfg_parse_toml_file(cfg: SsgConfig, path: string, only_site_section: int) -> void:
+fn _cfg_parse_toml_file(&cfg: SsgConfig, path: string, only_site_section: int) -> void:
     if file_exists(path) == 0:
         return
     raw := file_read(path)
@@ -140,7 +140,7 @@ fn _cfg_parse_toml_file(cfg: SsgConfig, path: string, only_site_section: int) ->
             _cfg_apply_kv(cfg, k, v_clean)
         i = i + 1
 
-fn _cfg_parse_yaml_file(cfg: SsgConfig, path: string) -> void:
+fn _cfg_parse_yaml_file(&cfg: SsgConfig, path: string) -> void:
     if file_exists(path) == 0:
         return
     raw := file_read(path)

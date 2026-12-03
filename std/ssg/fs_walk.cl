@@ -6,6 +6,7 @@
 // ==============================================================================
 
 import "src/strbuf.cl"
+import "std/compress.cl"
 
 extern fn dlopen(filename: ptr, flags: i32) -> ptr
 extern fn dlsym(handle: ptr, symbol: ptr) -> ptr
@@ -66,7 +67,7 @@ fn _fs_inotify_add_rec(ifd: i32, dir_path: string) -> void:
                 _fs_inotify_add_rec(ifd, full)
         i = i + 1
 
-fn fs_inotify_open(dirs: vector[string]) -> i32:
+fn fs_inotify_open(&dirs: vector[string]) -> i32:
     // IN_NONBLOCK = 2048
     ifd := inotify_init1(2048)
     if ifd < 0:
@@ -77,7 +78,7 @@ fn fs_inotify_open(dirs: vector[string]) -> i32:
         i = i + 1
     return ifd
 
-fn fs_inotify_drain(ifd: i32, dirs: vector[string]) -> int:
+fn fs_inotify_drain(ifd: i32, &dirs: vector[string]) -> int:
     if ifd < 0:
         return 0
     buf := mem_alloc(4096)
@@ -131,7 +132,7 @@ fn ssg_write_file_raw(path: string, data: string) -> int:
     close(fd)
     return tot
 
-fn ssg_write_file_sb(path: string, sb: StrBuf) -> int:
+fn ssg_write_file_sb(path: string, &sb: StrBuf) -> int:
     fd := open(str_cstr(path), 577, 420)
     if fd < 0:
         return -1
@@ -146,41 +147,26 @@ fn ssg_write_file_sb(path: string, sb: StrBuf) -> int:
     return tot
 
 model ZlibCodec:
-    lib_handle: ptr
-    fn_gzopen: ptr
-    fn_gzwrite: ptr
-    fn_gzclose: ptr
     ready: int
 
 fn ssg_zlib_init() -> ZlibCodec:
-    h := dlopen(str_cstr("libz.so.1"), 1)
-    if h == null:
-        h = dlopen(str_cstr("libz.so"), 1)
-    if h == null:
-        return ZlibCodec(null, null, null, null, 0)
-    f_open := dlsym(h, str_cstr("gzopen"))
-    f_write := dlsym(h, str_cstr("gzwrite"))
-    f_close := dlsym(h, str_cstr("gzclose"))
-    if f_open == null or f_write == null or f_close == null:
-        return ZlibCodec(h, null, null, null, 0)
-    return ZlibCodec(h, f_open, f_write, f_close, 1)
+    return ZlibCodec(1)
 
-fn ssg_gzip_write(z: ZlibCodec, dst_gz_path: string, data: string) -> int:
+fn ssg_gzip_write(&z: ZlibCodec, dst_gz_path: string, data: string) -> int:
     if z.ready == 0:
         return -1
-    gzf := int_to_ptr(call_ptr2(z.fn_gzopen, ptr_to_int(str_cstr(dst_gz_path)), ptr_to_int(str_cstr("wb9"))))
-    if gzf == null:
-        return -1
-    dlen := string_length(data)
-    let mut rc: int = 0
-    if dlen > 0:
-        nw := call_ptr3(z.fn_gzwrite, ptr_to_int(gzf), ptr_to_int(str_cstr(data)), dlen)
-        if nw <= 0:
-            rc = -1
-    call_ptr1(z.fn_gzclose, ptr_to_int(gzf))
-    return rc
+    gz_bytes := gzip_compress_str(data)
+    if file_write_bytes(dst_gz_path, gz_bytes) == 1:
+        return 0
+    return -1
 
-fn ssg_ensure_dir(dir_path: string, dir_cache: dict[string, int]) -> void:
+fn ssg_brotli_write(dst_br_path: string, data: string) -> int:
+    br_bytes := brotli_compress_str(data)
+    if file_write_bytes(dst_br_path, br_bytes) == 1:
+        return 0
+    return -1
+
+fn ssg_ensure_dir(dir_path: string, &dir_cache: dict[string, int]) -> void:
     if string_length(dir_path) == 0 or dir_path == ".":
         return
     if dir_cache.has(dir_path) == 1:
@@ -196,15 +182,17 @@ fn fs_remove_rf(target_path: string) -> int:
         entries := fs_list_dir(target_path)
         let mut i: int = 0
         while i < len(entries):
-            full := ssg_path_join(target_path, entries[i])
-            fs_remove_rf(full)
+            arena:
+                full := ssg_path_join(target_path, entries[i])
+                fs_remove_rf(full)
             i = i + 1
+        list_free(entries)
         return fs_remove(target_path)
     if file_exists(target_path) == 1:
         return fs_remove(target_path)
     return 0
 
-fn _fs_walk_rec(base_dir: string, rel_dir: string, exts: vector[string], out_abs: vector[string], out_rel: vector[string]) -> void:
+fn _fs_walk_rec(base_dir: string, rel_dir: string, &exts: vector[string], &out_abs: vector[string], &out_rel: vector[string]) -> void:
     cur_dir := base_dir
     if string_length(rel_dir) > 0:
         cur_dir = ssg_path_join(base_dir, rel_dir)
@@ -217,7 +205,9 @@ fn _fs_walk_rec(base_dir: string, rel_dir: string, exts: vector[string], out_abs
         if ssg_starts_with(name, ".") == 1:
             i = i + 1
             continue
-        full := ssg_path_join(cur_dir, name)
+        let mut full: string = cur_dir + "/" + name
+        if string_length(cur_dir) > 0 and byte_at(cur_dir, string_length(cur_dir) - 1) == 47:
+            full = cur_dir + name
         let mut next_rel: string = name
         if string_length(rel_dir) > 0:
             next_rel = rel_dir + "/" + name
@@ -239,14 +229,15 @@ fn _fs_walk_rec(base_dir: string, rel_dir: string, exts: vector[string], out_abs
                     out_abs.push(full)
                     out_rel.push(next_rel)
         i = i + 1
+    list_free(entries)
 
 model FsScanResult:
     abs_paths: vector[string]
     rel_paths: vector[string]
 
-fn fs_walk_tree(root_dir: string, exts: vector[string]) -> FsScanResult:
-    let mut abs_p: vector[string] = []
-    let mut rel_p: vector[string] = []
+fn fs_walk_tree(root_dir: string, &exts: vector[string]) -> FsScanResult:
+    abs_p: vector[string] := []
+    rel_p: vector[string] := []
     _fs_walk_rec(root_dir, "", exts, abs_p, rel_p)
     return FsScanResult(abs_p, rel_p)
 
@@ -260,7 +251,7 @@ fn fs_read_bytes_len(path: string) -> int:
     content := file_read(path)
     return string_length(content)
 
-fn fs_copy_file_raw(src_path: string, dst_path: string, dir_cache: dict[string, int]) -> int:
+fn fs_copy_file_raw(src_path: string, dst_path: string, &dir_cache: dict[string, int]) -> int:
     if file_exists(src_path) == 0:
         return 0
     parent := ssg_path_dirname(dst_path)
@@ -273,7 +264,7 @@ fn fs_copy_file_raw(src_path: string, dst_path: string, dir_cache: dict[string, 
         return string_length(data)
     return fs_read_bytes_len(dst_path)
 
-fn fs_max_source_signature(dirs: vector[string]) -> string:
+fn fs_max_source_signature(&dirs: vector[string]) -> string:
     sb := sb_new_cap(1024)
     let empty_exts: vector[string] = []
     let mut di: int = 0
@@ -326,7 +317,7 @@ fn ssg_cache_load(cache_dir: string, global_sig: string) -> SsgBuildCache:
             i = i + 1
     return SsgBuildCache(manifest, prev, next, global_sig, prev_gsig)
 
-fn ssg_cache_is_dirty(c: SsgBuildCache, key: string, content_hash: string, out_path: string) -> int:
+fn ssg_cache_is_dirty(&c: SsgBuildCache, key: string, content_hash: string, out_path: string) -> int:
     c.next_hashes[key] = content_hash
     if c.prev_global_sig != c.global_sig:
         return 1
@@ -338,7 +329,23 @@ fn ssg_cache_is_dirty(c: SsgBuildCache, key: string, content_hash: string, out_p
         return 1
     return 0
 
-fn ssg_cache_save(c: SsgBuildCache, cache_dir: string, dir_cache: dict[string, int]) -> void:
+fn ssg_cache_is_dirty_dep(&c: SsgBuildCache, key: string, content_hash: string, dep_key: string, dep_hash: string, out_path: string) -> int:
+    c.next_hashes[key] = content_hash
+    if dep_key != "":
+        c.next_hashes["__DEP__:" + key] = dep_key + "=" + dep_hash
+    if c.prev_global_sig != c.global_sig:
+        if dep_key != "" and c.prev_hashes.has("__DEP__:" + key) == 1 and c.prev_hashes["__DEP__:" + key] == dep_key + "=" + dep_hash and c.prev_hashes.has(key) == 1 and c.prev_hashes[key] == content_hash and file_exists(out_path) == 1:
+            return 0
+        return 1
+    if file_exists(out_path) == 0:
+        return 1
+    if c.prev_hashes.has(key) == 0:
+        return 1
+    if c.prev_hashes[key] != content_hash:
+        return 1
+    return 0
+
+fn ssg_cache_save(&c: SsgBuildCache, cache_dir: string, &dir_cache: dict[string, int]) -> void:
     ssg_ensure_dir(cache_dir, dir_cache)
     sb := sb_new_cap(2048)
     sb_append(sb, "__GLOBAL__\t")

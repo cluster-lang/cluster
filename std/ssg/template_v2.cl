@@ -34,7 +34,7 @@ model PageSummary:
     excerpt: string
     reading_time: int
     lang: string
-    meta: dict[string, string]
+    meta_packed: string
 
 model RenderContext:
     vars: dict[string, string]
@@ -53,7 +53,7 @@ model RenderContext:
 fn template_new() -> TemplateRegistry:
     return TemplateRegistry()
 
-fn template_register_layout(tr: TemplateRegistry, name: string, content: string) -> void:
+fn template_register_layout(&tr: TemplateRegistry, name: string, content: string) -> void:
     tr.layout_names.push(name)
     tr.layout_contents.push(content)
     tr.layout_map[name] = content
@@ -64,15 +64,15 @@ fn template_register_layout(tr: TemplateRegistry, name: string, content: string)
         p_lay = fm.fields["layout"]
     tr.layout_parents[name] = p_lay
 
-fn template_register_include(tr: TemplateRegistry, name: string, content: string) -> void:
+fn template_register_include(&tr: TemplateRegistry, name: string, content: string) -> void:
     tr.include_names.push(name)
     tr.include_contents.push(content)
     tr.include_map[name] = content
 
-fn template_get_layout(tr: TemplateRegistry, name: string) -> string:
+fn template_get_layout(&tr: TemplateRegistry, name: string) -> string:
     if tr.layout_map.has(name) == 1:
         return tr.layout_map[name]
-    let mut base: string = ssg_path_stem(name)
+    let base: string = ssg_path_stem(name)
     if tr.layout_map.has(base) == 1:
         return tr.layout_map[base]
     if tr.layout_map.has("default") == 1:
@@ -83,17 +83,17 @@ fn template_get_layout(tr: TemplateRegistry, name: string) -> string:
     cb := "}" + "}"
     return "<!DOCTYPE html><html><body>" + ob + " content " + cb + "</body></html>"
 
-fn template_get_include(tr: TemplateRegistry, name: string) -> string:
+fn template_get_include(&tr: TemplateRegistry, name: string) -> string:
     if tr.include_map.has(name) == 1:
         return tr.include_map[name]
-    let mut alt: string = ssg_path_stem(name)
+    let alt: string = ssg_path_stem(name)
     if tr.include_map.has(alt) == 1:
         return tr.include_map[alt]
     if tr.include_map.has(name + ".html") == 1:
         return tr.include_map[name + ".html"]
     return "<!-- Include not found: " + name + " -->"
 
-fn _tmpl_clone_dict(src: dict[string, string]) -> dict[string, string]:
+fn _tmpl_clone_dict(&src: dict[string, string]) -> dict[string, string]:
     out := dict[string, string]()
     ks := src.keys()
     let mut i: int = 0
@@ -107,7 +107,7 @@ fn _tmpl_clone_dict(src: dict[string, string]) -> dict[string, string]:
 // Variable Lookup & Expression Resolution
 // ------------------------------------------------------------------------------
 
-fn _tmpl_resolve_expr(expr_raw: string, vars: dict[string, string], ctx: RenderContext) -> string:
+fn _tmpl_resolve_expr(expr_raw: string, &vars: dict[string, string], &ctx: RenderContext) -> string:
     e := ssg_trim(expr_raw)
     if string_length(e) == 0:
         return ""
@@ -165,7 +165,7 @@ fn _tmpl_resolve_expr(expr_raw: string, vars: dict[string, string], ctx: RenderC
 // Pipe Filters (| date | slugify | truncate | escape | default | ...)
 // ------------------------------------------------------------------------------
 
-fn _tmpl_apply_single_filter(val: string, filter_raw: string, vars: dict[string, string], ctx: RenderContext) -> string:
+fn _tmpl_apply_single_filter(val: string, filter_raw: string, &vars: dict[string, string], &ctx: RenderContext) -> string:
     f := ssg_trim(filter_raw)
     let mut fname: string = f
     let mut farg: string = ""
@@ -380,7 +380,7 @@ fn _tmpl_apply_single_filter(val: string, filter_raw: string, vars: dict[string,
         return substring(val, st_i, take)
     return val
 
-fn _tmpl_eval_output_expr(expr_raw: string, vars: dict[string, string], ctx: RenderContext) -> string:
+fn _tmpl_eval_output_expr(expr_raw: string, &vars: dict[string, string], &ctx: RenderContext) -> string:
     parts := ssg_split(expr_raw, "|")
     if len(parts) == 0:
         return ""
@@ -401,7 +401,7 @@ fn _tmpl_is_truthy(v: string) -> int:
         return 0
     return 1
 
-fn _tmpl_eval_simple_cond(cond_raw: string, vars: dict[string, string], ctx: RenderContext) -> int:
+fn _tmpl_eval_simple_cond(cond_raw: string, &vars: dict[string, string], &ctx: RenderContext) -> int:
     c := ssg_trim(cond_raw)
     if string_length(c) == 0:
         return 0
@@ -444,7 +444,7 @@ fn _tmpl_eval_simple_cond(cond_raw: string, vars: dict[string, string], ctx: Ren
 
     return _tmpl_is_truthy(_tmpl_resolve_expr(c, vars, ctx))
 
-fn _tmpl_eval_cond(cond_raw: string, vars: dict[string, string], ctx: RenderContext) -> int:
+fn _tmpl_eval_cond(cond_raw: string, &vars: dict[string, string], &ctx: RenderContext) -> int:
     or_parts := ssg_split(cond_raw, " or ")
     let mut oi: int = 0
     while oi < len(or_parts):
@@ -468,7 +468,7 @@ fn _tmpl_eval_cond(cond_raw: string, vars: dict[string, string], ctx: RenderCont
 fn _tmpl_find_tag_end(tmpl: string, start: int) -> int:
     return ssg_find_from(tmpl, "%}", start)
 
-fn _tmpl_find_matching_block_end(tmpl: string, after_open: int, open_kw: string, close_kw: string, split_positions: vector[int], split_tags: vector[string]) -> int:
+fn _tmpl_find_matching_block_end(tmpl: string, after_open: int, open_kw: string, close_kw: string, &split_positions: vector[int], &split_tags: vector[string]) -> int:
     tlen := string_length(tmpl)
     let mut depth: int = 1
     let mut pos: int = after_open
@@ -497,7 +497,7 @@ fn _tmpl_find_matching_block_end(tmpl: string, after_open: int, open_kw: string,
 // Populate Loop Item Variables into Local Dict
 // ------------------------------------------------------------------------------
 
-fn _tmpl_bind_page_item(lvars: dict[string, string], var_name: string, p: PageSummary) -> void:
+fn _tmpl_bind_page_item(&lvars: dict[string, string], var_name: string, &p: PageSummary) -> void:
     lvars[var_name + ".title"] = p.title
     lvars[var_name + ".url"] = p.url
     lvars[var_name + ".date"] = p.date
@@ -507,17 +507,25 @@ fn _tmpl_bind_page_item(lvars: dict[string, string], var_name: string, p: PageSu
     lvars[var_name + ".categories"] = p.categories
     lvars[var_name + ".collection"] = p.collection
     lvars[var_name + ".slug"] = p.slug
-    lvars[var_name + ".excerpt"] = p.excerpt
+    if string_length(p.excerpt) > 0:
+        lvars[var_name + ".excerpt"] = p.excerpt
+    else:
+        lvars[var_name + ".excerpt"] = p.description
     lvars[var_name + ".reading_time"] = str(p.reading_time)
     lvars[var_name + ".lang"] = p.lang
-    ks := p.meta.keys()
-    let mut i: int = 0
-    while i < len(ks):
-        k := ks[i]
-        lvars[var_name + "." + k] = p.meta[k]
-        i = i + 1
+    mlen := string_length(p.meta_packed)
+    let mut pos: int = 0
+    while pos < mlen:
+        let eqp: int = ssg_find_from(p.meta_packed, "\x1f", pos)
+        if eqp < 0: break
+        let mut endp: int = ssg_find_from(p.meta_packed, "\x1e", eqp + 1)
+        if endp < 0: endp = mlen
+        k := substring(p.meta_packed, pos, eqp - pos)
+        v := substring(p.meta_packed, eqp + 1, endp - (eqp + 1))
+        lvars[var_name + "." + k] = v
+        pos = endp + 1
 
-fn _tmpl_item_field(p: PageSummary, field: string) -> string:
+fn _tmpl_item_field(&p: PageSummary, field: string) -> string:
     if field == "title": return p.title
     elif field == "url": return p.url
     elif field == "date": return p.date
@@ -530,11 +538,22 @@ fn _tmpl_item_field(p: PageSummary, field: string) -> string:
     elif field == "categories": return p.categories
     elif field == "collection": return p.collection
     elif field == "slug": return p.slug
-    elif field == "excerpt": return p.excerpt
+    elif field == "excerpt":
+        if string_length(p.excerpt) > 0: return p.excerpt
+        return p.description
     elif field == "lang": return p.lang
     elif field == "reading_time": return str(p.reading_time)
-    if p.meta.has(field) == 1:
-        return p.meta[field]
+    mlen := string_length(p.meta_packed)
+    if mlen > 0:
+        let mut pos: int = 0
+        while pos < mlen:
+            let eqp: int = ssg_find_from(p.meta_packed, "\x1f", pos)
+            if eqp < 0: break
+            let mut endp: int = ssg_find_from(p.meta_packed, "\x1e", eqp + 1)
+            if endp < 0: endp = mlen
+            if endp > pos and eqp - pos == string_length(field) and substring(p.meta_packed, pos, eqp - pos) == field:
+                return substring(p.meta_packed, eqp + 1, endp - (eqp + 1))
+            pos = endp + 1
     return ""
 
 fn _tmpl_parse_pipe_two_args(arg_raw: string, &a0: string, &a1: string) -> void:
@@ -548,7 +567,7 @@ fn _tmpl_parse_pipe_two_args(arg_raw: string, &a0: string, &a1: string) -> void:
         a0 = ssg_strip_quotes(ssg_trim(arg_raw))
 
 fn _tmpl_split_pipes_outside_quotes(raw: string) -> vector[string]:
-    let mut out: vector[string] = []
+    let out: vector[string] = []
     rlen := string_length(raw)
     let mut start: int = 0
     let mut in_q: int = 0
@@ -570,7 +589,7 @@ fn _tmpl_split_pipes_outside_quotes(raw: string) -> vector[string]:
     out.push(ssg_trim(substring(raw, start, rlen - start)))
     return out
 
-fn _tmpl_render_internal(tr: TemplateRegistry, tmpl: string, vars: dict[string, string], ctx: RenderContext, depth: int) -> string:
+fn _tmpl_render_internal(&tr: TemplateRegistry, tmpl: string, &vars: dict[string, string], &ctx: RenderContext, depth: int) -> string:
     if depth > 24:
         return tmpl
     tlen := string_length(tmpl)
@@ -718,8 +737,8 @@ fn _tmpl_render_internal(tr: TemplateRegistry, tmpl: string, vars: dict[string, 
                 pos = end_t + 2
                 continue
             // Evaluate branches
-            let mut branch_conds: vector[string] = []
-            let mut branch_bodies: vector[string] = []
+            let branch_conds: vector[string] = []
+            let branch_bodies: vector[string] = []
             branch_conds.push(substring(tag, 3, string_length(tag) - 3))
             let mut cur_body_start: int = end_t + 2
             let mut si: int = 0
@@ -839,7 +858,7 @@ fn _tmpl_render_internal(tr: TemplateRegistry, tmpl: string, vars: dict[string, 
                             let mut wf: string = ""
                             let mut wv: string = ""
                             _tmpl_parse_pipe_two_args(farg, wf, wv)
-                            let mut nxt: vector[int] = []
+                            let nxt: vector[int] = []
                             let mut wi: int = 0
                             while wi < len(cur):
                                 p_item := ctx.items[cur[wi]]
@@ -866,7 +885,7 @@ fn _tmpl_render_internal(tr: TemplateRegistry, tmpl: string, vars: dict[string, 
                         elif fname == "reverse" or fname == "reversed":
                             reversed = 1 - reversed
                         elif fname == "uniq":
-                            let mut nxt: vector[int] = []
+                            let nxt: vector[int] = []
                             seen_u := dict[string, int]()
                             let mut ui: int = 0
                             while ui < len(cur):
@@ -882,7 +901,7 @@ fn _tmpl_render_internal(tr: TemplateRegistry, tmpl: string, vars: dict[string, 
                             _tmpl_parse_pipe_two_args(farg, sa0, sa1)
                             s_off := ssg_parse_int(sa0, 0)
                             s_len := ssg_parse_int(sa1, len(cur))
-                            let mut nxt: vector[int] = []
+                            let nxt: vector[int] = []
                             let mut si2: int = s_off
                             while si2 >= 0 and si2 < len(cur) and len(nxt) < s_len:
                                 nxt.push(cur[si2])
@@ -896,7 +915,7 @@ fn _tmpl_render_internal(tr: TemplateRegistry, tmpl: string, vars: dict[string, 
                         psi = psi + 1
 
                     if string_length(group_field) > 0:
-                        let mut g_names: vector[string] = []
+                        let g_names: vector[string] = []
                         let mut g_pools: vector[string] = []
                         g_map := dict[string, int]()
                         let mut gi: int = 0
@@ -1022,7 +1041,7 @@ fn _tmpl_render_internal(tr: TemplateRegistry, tmpl: string, vars: dict[string, 
 // Multi-Level Layout Inheritance Chain Renderer
 // ------------------------------------------------------------------------------
 
-fn _template_resolve_key(tr: TemplateRegistry, name: string) -> string:
+fn _template_resolve_key(&tr: TemplateRegistry, name: string) -> string:
     if tr.layout_bodies.has(name) == 1:
         return name
     base := ssg_path_stem(name)
@@ -1034,7 +1053,81 @@ fn _template_resolve_key(tr: TemplateRegistry, name: string) -> string:
         return tr.layout_names[0]
     return ""
 
-fn _template_v2_render_impl(tr: TemplateRegistry, layout_name: string, body_html: string, page_vars: dict[string, string], ctx: RenderContext, clone_first: int) -> string:
+fn _tmpl_fast_render_simple(tmpl: string, &vars: dict[string, string], &ctx: RenderContext) -> string:
+    tlen := string_length(tmpl)
+    ob := "{" + "{"
+    cb := "}" + "}"
+    let mut est: int = tlen + 128
+    if vars.has("content") == 1:
+        est = est + string_length(vars["content"])
+    sb := sb_new_cap(est)
+    let mut pos: int = 0
+    while pos < tlen:
+        next_pos := ssg_find_from(tmpl, ob, pos)
+        if next_pos < 0:
+            sb_append_slice(sb, tmpl, pos, tlen - pos)
+            break
+        if next_pos > pos:
+            sb_append_slice(sb, tmpl, pos, next_pos - pos)
+        end_v := ssg_find_from(tmpl, cb, next_pos + 2)
+        if end_v < 0:
+            sb_append_slice(sb, tmpl, next_pos, tlen - next_pos)
+            break
+        expr := ssg_trim(substring(tmpl, next_pos + 2, end_v - next_pos - 2))
+        if vars.has(expr) == 1:
+            sb_append(sb, vars[expr])
+        else:
+            sb_append(sb, _tmpl_eval_output_expr(expr, vars, ctx))
+        pos = end_v + 2
+    out := sb_to_str(sb)
+    sb_free(sb)
+    return out
+
+fn template_preexpand_includes(&tr: TemplateRegistry) -> void:
+    ob := "{" + "{"
+    cb := "}" + "}"
+    let mut pass: int = 0
+    while pass < 2:
+        let mut li: int = 0
+        while li < len(tr.layout_names):
+            k := tr.layout_names[li]
+            let body: string = tr.layout_bodies[k]
+            if ssg_contains(body, "include ") == 1 and ssg_contains(body, "{%") == 0:
+                blen := string_length(body)
+                sb := sb_new_cap(blen + 256)
+                let mut pos: int = 0
+                let mut changed: int = 0
+                while pos < blen:
+                    np := ssg_find_from(body, ob, pos)
+                    if np < 0:
+                        sb_append_slice(sb, body, pos, blen - pos)
+                        break
+                    ev := ssg_find_from(body, cb, np + 2)
+                    if ev < 0:
+                        sb_append_slice(sb, body, pos, blen - pos)
+                        break
+                    expr := ssg_trim(substring(body, np + 2, ev - np - 2))
+                    if ssg_starts_with(expr, "include ") == 1:
+                        inc_rest := ssg_trim(substring(expr, 8, string_length(expr) - 8))
+                        if ssg_find_from(inc_rest, " ", 0) < 0:
+                            inc_nm := ssg_strip_quotes(inc_rest)
+                            inc_h := template_get_include(tr, inc_nm)
+                            if ssg_contains(inc_h, "{%") == 0:
+                                if np > pos:
+                                    sb_append_slice(sb, body, pos, np - pos)
+                                sb_append(sb, inc_h)
+                                changed = 1
+                                pos = ev + 2
+                                continue
+                    sb_append_slice(sb, body, pos, ev + 2 - pos)
+                    pos = ev + 2
+                if changed == 1:
+                    tr.layout_bodies[k] = sb_to_str(sb)
+                sb_free(sb)
+            li = li + 1
+        pass = pass + 1
+
+fn _template_v2_render_impl(&tr: TemplateRegistry, layout_name: string, body_html: string, &page_vars: dict[string, string], &ctx: RenderContext, clone_first: int) -> string:
     let mut cur_content: string = body_html
     let mut cur_layout: string = layout_name
     if string_length(cur_layout) == 0:
@@ -1063,7 +1156,10 @@ fn _template_v2_render_impl(tr: TemplateRegistry, layout_name: string, body_html
         vars["site_tagline"] = ctx.config.site_tagline
         vars["base_url"] = ctx.config.base_url
         vars["year"] = "2026"
-        cur_content = _tmpl_render_internal(tr, lbody, vars, ctx, 0)
+        if ssg_contains(lbody, "{%") == 0 and ssg_contains(lbody, "include ") == 0:
+            cur_content = _tmpl_fast_render_simple(lbody, vars, ctx)
+        else:
+            cur_content = _tmpl_render_internal(tr, lbody, vars, ctx, 0)
         if owns_vars == 1:
             dict_free(vars)
         if parent_layout == cur_layout:
@@ -1072,8 +1168,8 @@ fn _template_v2_render_impl(tr: TemplateRegistry, layout_name: string, body_html
         hops = hops + 1
     return cur_content
 
-fn template_v2_render(tr: TemplateRegistry, layout_name: string, body_html: string, page_vars: dict[string, string], ctx: RenderContext) -> string:
+fn template_v2_render(&tr: TemplateRegistry, layout_name: string, body_html: string, &page_vars: dict[string, string], &ctx: RenderContext) -> string:
     return _template_v2_render_impl(tr, layout_name, body_html, page_vars, ctx, 1)
 
-fn template_v2_render_owned(tr: TemplateRegistry, layout_name: string, body_html: string, page_vars: dict[string, string], ctx: RenderContext) -> string:
+fn template_v2_render_owned(&tr: TemplateRegistry, layout_name: string, body_html: string, &page_vars: dict[string, string], &ctx: RenderContext) -> string:
     return _template_v2_render_impl(tr, layout_name, body_html, page_vars, ctx, 0)

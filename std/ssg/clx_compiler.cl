@@ -94,7 +94,7 @@ fn clx_parse_component(name: string, raw: string) -> ClxComponent:
     scope_cls := "clx-" + ssg_fnv1a_hash(name + "|" + raw)
 
     // Extract <style scoped>...</style> or <style>...</style>
-    let mut s_start: int = ssg_find_from(rest, "<style", 0)
+    let s_start: int = ssg_find_from(rest, "<style", 0)
     if s_start >= 0:
         tag_close := ssg_find_from(rest, ">", s_start)
         s_end := ssg_find_from(rest, "</style>", tag_close)
@@ -107,11 +107,11 @@ fn clx_parse_component(name: string, raw: string) -> ClxComponent:
 
 fn clx_load_all(site_dir: string) -> ClxRegistry:
     reg := clx_registry_new()
-    let mut dirs: vector[string] = []
+    let dirs: vector[string] = []
     dirs.push(ssg_path_join(site_dir, "components"))
     dirs.push(ssg_path_join(site_dir, "layouts"))
 
-    let mut exts: vector[string] = []
+    let exts: vector[string] = []
     exts.push(".clx")
 
     let mut di: int = 0
@@ -130,7 +130,7 @@ fn clx_load_all(site_dir: string) -> ClxRegistry:
         di = di + 1
     return reg
 
-fn _clx_eval_frontmatter_vars(script_src: string, env: dict[string, string]) -> void:
+fn _clx_eval_frontmatter_vars(script_src: string, &env: dict[string, string]) -> void:
     if string_length(script_src) == 0:
         return
     lines := ssg_split_lines(script_src)
@@ -162,7 +162,7 @@ fn _clx_eval_frontmatter_vars(script_src: string, env: dict[string, string]) -> 
                 env[k] = v
         i = i + 1
 
-fn _clx_parse_props_from_tag(tag_hdr: string, parent_vars: dict[string, string], env: dict[string, string]) -> void:
+fn _clx_parse_props_from_tag(tag_hdr: string, &parent_vars: dict[string, string], &env: dict[string, string]) -> void:
     // Scan key="val" and key={expr}
     tlen := string_length(tag_hdr)
     let mut pos: int = 0
@@ -199,7 +199,7 @@ fn _clx_parse_props_from_tag(tag_hdr: string, parent_vars: dict[string, string],
                 continue
         pos = eq + 1
 
-fn _clx_extract_named_slots(inner: string, named: dict[string, string]) -> string:
+fn _clx_extract_named_slots(inner: string, &named: dict[string, string]) -> string:
     tlen := string_length(inner)
     if tlen == 0 or ssg_contains(inner, "slot=") == 0:
         return inner
@@ -272,7 +272,7 @@ fn _clx_extract_named_slots(inner: string, named: dict[string, string]) -> strin
     sb_free(sb)
     return ssg_trim(out)
 
-fn _clx_replace_slots(tmpl: string, def_slot: string, named: dict[string, string]) -> string:
+fn _clx_replace_slots(tmpl: string, def_slot: string, &named: dict[string, string]) -> string:
     tlen := string_length(tmpl)
     if ssg_contains(tmpl, "<slot") == 0:
         return tmpl
@@ -325,7 +325,7 @@ fn _clx_replace_slots(tmpl: string, def_slot: string, named: dict[string, string
     sb_free(sb)
     return out
 
-fn _clx_render_component_rec(reg: ClxRegistry, call: ClxTagCall, parent_vars: dict[string, string], &out_css: string, depth: int) -> string:
+fn _clx_render_component_rec(&reg: ClxRegistry, &call: ClxTagCall, &parent_vars: dict[string, string], &out_css: string, depth: int) -> string:
     if depth > 16:
         return call.inner_html
     if reg.by_name.has(call.name) == 0:
@@ -414,14 +414,14 @@ fn _clx_render_component_rec(reg: ClxRegistry, call: ClxTagCall, parent_vars: di
         html = "<div class=\"" + comp.scope_class + "\">" + html + "</div>"
     return html
 
-fn clx_render_component(reg: ClxRegistry, call: ClxTagCall, parent_vars: dict[string, string], &out_css: string) -> string:
+fn clx_render_component(&reg: ClxRegistry, &call: ClxTagCall, &parent_vars: dict[string, string], &out_css: string) -> string:
     return _clx_render_component_rec(reg, call, parent_vars, out_css, 0)
 
-fn clx_expand_calls(reg: ClxRegistry, calls: vector[ClxTagCall], html: string, parent_vars: dict[string, string]) -> string:
+fn clx_expand_calls(&reg: ClxRegistry, &calls: vector[ClxTagCall], html: string, &parent_vars: dict[string, string]) -> string:
     if len(calls) == 0:
         return html
-    let mut out: string = html
-    let mut collected_css: string = ""
+    let out: string = html
+    let collected_css: string = ""
     let mut i: int = 0
     while i < len(calls):
         c := calls[i]

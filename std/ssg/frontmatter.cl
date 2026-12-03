@@ -56,7 +56,7 @@ fn _fm_strip_yaml_comment(v: string) -> string:
     return t
 
 fn _fm_parse_inline_list(raw: string) -> vector[string]:
-    let mut out: vector[string] = []
+    let out: vector[string] = []
     t := ssg_trim(raw)
     tlen := string_length(t)
     if tlen >= 2 and byte_at(t, 0) == 91 and byte_at(t, tlen - 1) == 93:
@@ -68,6 +68,7 @@ fn _fm_parse_inline_list(raw: string) -> vector[string]:
             if string_length(item) > 0:
                 out.push(item)
             i = i + 1
+        list_free(parts)
     else:
         parts := ssg_split(t, ",")
         let mut i: int = 0
@@ -76,17 +77,21 @@ fn _fm_parse_inline_list(raw: string) -> vector[string]:
             if string_length(item) > 0:
                 out.push(item)
             i = i + 1
+        list_free(parts)
     return out
 
-fn _fm_append_list_item(lists: dict[string, string], key: string, val: string) -> int:
+fn _fm_append_list_item(&lists: dict[string, string], key: string, val: string) -> int:
     if lists.has(key) == 1:
         cur := lists[key]
         lists[key] = cur + "\t" + val
-        return len(ssg_split(cur, "\t")) + 1
+        tmp_sp := ssg_split(cur, "\t")
+        n_sp := len(tmp_sp)
+        list_free(tmp_sp)
+        return n_sp + 1
     lists[key] = val
     return 1
 
-fn _fm_set_list(lists: dict[string, string], key: string, arr: vector[string]) -> string:
+fn _fm_set_list(&lists: dict[string, string], key: string, &arr: vector[string]) -> string:
     let mut tjoined: string = ""
     let mut cjoined: string = ""
     let mut ai: int = 0
@@ -100,9 +105,9 @@ fn _fm_set_list(lists: dict[string, string], key: string, arr: vector[string]) -
     lists[key] = tjoined
     return cjoined
 
-fn fm_parse_yaml_lines(lines: vector[string], start_idx: int, end_idx: int, fields: dict[string, string], lists: dict[string, string]) -> void:
-    let mut prefix_stack: vector[string] = []
-    let mut indent_stack: vector[int] = []
+fn fm_parse_yaml_lines(&lines: vector[string], start_idx: int, end_idx: int, &fields: dict[string, string], &lists: dict[string, string]) -> void:
+    let prefix_stack: vector[string] = []
+    let indent_stack: vector[int] = []
     let mut cur_list_key: string = ""
     let mut cur_list_indent: int = -1
 
@@ -166,14 +171,19 @@ fn fm_parse_yaml_lines(lines: vector[string], start_idx: int, end_idx: int, fiel
             elif ssg_starts_with(v_part, "[") == 1 and ssg_ends_with(v_part, "]") == 1:
                 arr := _fm_parse_inline_list(v_part)
                 fields[full_k] = _fm_set_list(lists, full_k, arr)
+                list_free(arr)
             else:
                 v_clean := _fm_strip_yaml_comment(v_part)
                 fields[full_k] = v_clean
                 if ssg_contains(v_clean, ",") == 1 and (k == "tags" or k == "categories"):
-                    _fm_set_list(lists, full_k, _fm_parse_inline_list(v_clean))
+                    arr2 := _fm_parse_inline_list(v_clean)
+                    _fm_set_list(lists, full_k, arr2)
+                    list_free(arr2)
         i = i + 1
+    list_free(prefix_stack)
+    list_free(indent_stack)
 
-fn fm_parse_toml_lines(lines: vector[string], start_idx: int, end_idx: int, fields: dict[string, string], lists: dict[string, string]) -> void:
+fn fm_parse_toml_lines(&lines: vector[string], start_idx: int, end_idx: int, &fields: dict[string, string], &lists: dict[string, string]) -> void:
     let mut section: string = ""
     let mut i: int = start_idx
     while i < end_idx:
@@ -195,6 +205,7 @@ fn fm_parse_toml_lines(lines: vector[string], start_idx: int, end_idx: int, fiel
             if ssg_starts_with(v_part, "[") == 1 and ssg_ends_with(v_part, "]") == 1:
                 arr := _fm_parse_inline_list(v_part)
                 fields[full_k] = _fm_set_list(lists, full_k, arr)
+                list_free(arr)
             else:
                 fields[full_k] = ssg_strip_quotes(v_part)
         i = i + 1
@@ -346,7 +357,7 @@ fn _data_json_read_str(raw: string, rlen: int, &pos: int) -> string:
     sb_free(sb)
     return out
 
-fn _data_walk_json_value(raw: string, rlen: int, &pos: int, prefix: string, flat: dict[string, string], counts: dict[string, int], depth: int) -> void:
+fn _data_walk_json_value(raw: string, rlen: int, &pos: int, prefix: string, &flat: dict[string, string], &counts: dict[string, int], depth: int) -> void:
     if depth > 32:
         return
     _data_json_skip_ws(raw, rlen, pos)
@@ -410,7 +421,7 @@ fn _data_walk_json_value(raw: string, rlen: int, &pos: int, prefix: string, flat
         if val != "null":
             flat[prefix] = val
 
-fn _data_parse_simple_json_records(dataset_name: string, raw: string, flat: dict[string, string], counts: dict[string, int]) -> void:
+fn _data_parse_simple_json_records(dataset_name: string, raw: string, &flat: dict[string, string], &counts: dict[string, int]) -> void:
     rlen := string_length(raw)
     if rlen == 0:
         return
@@ -420,11 +431,11 @@ fn _data_parse_simple_json_records(dataset_name: string, raw: string, flat: dict
 fn data_load_all(site_dir: string) -> DataRegistry:
     flat := dict[string, string]()
     counts := dict[string, int]()
-    let mut dirs: vector[string] = []
+    let dirs: vector[string] = []
     dirs.push(ssg_path_join(site_dir, "data"))
     dirs.push(ssg_path_join(site_dir, "_data"))
 
-    let mut exts: vector[string] = []
+    let exts: vector[string] = []
     exts.push(".yml")
     exts.push(".yaml")
     exts.push(".toml")
@@ -471,7 +482,7 @@ fn data_load_all(site_dir: string) -> DataRegistry:
                             break
                         li = li + 1
                     if is_root_list == 1:
-                        let mut synthetic: vector[string] = []
+                        let synthetic: vector[string] = []
                         synthetic.push("items:")
                         let mut si: int = 0
                         while si < len(lines):

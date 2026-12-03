@@ -44,7 +44,7 @@ fn cli_print_usage() -> void:
     println("  unpack <file.clb> [out.cld]   Decompile .clb back to .cld text")
     println("  bench [--pages N] [--disk]    Run high-throughput compilation benchmark")
 
-fn cli_run_build(cfg: SsgConfig) -> int:
+fn cli_run_build(&cfg: SsgConfig) -> int:
     println("[1/3] Discovering layouts, components, data, collections & assets...")
     println("[2/3] Compiling .cld / .md / .clx pages and posts...")
     rep := builder_run_all(cfg)
@@ -124,8 +124,9 @@ fn cli_run_pack(input_path: string, output_path: string) -> int:
         println("Error: input file does not exist: " + input_path)
         return 1
     doc := cld_parse_file(input_path)
+    title_str := doc.meta.title
     cld_save_binary(output_path, doc)
-    println("✓ Packed " + doc.meta.title + " -> " + output_path)
+    println("✓ Packed " + title_str + " -> " + output_path)
     return 0
 
 fn cli_run_unpack(input_path: string, output_path: string) -> int:
@@ -151,12 +152,12 @@ fn cli_run_unpack(input_path: string, output_path: string) -> int:
     println("✓ Decompiled " + input_path + " -> " + output_path)
     return 0
 
-fn cli_run_serve(cfg: SsgConfig, port: int, watch: int) -> int:
+fn cli_run_serve(&cfg: SsgConfig, port: int, watch: int) -> int:
     // Initial build
     builder_run_all(cfg)
     srv := ssg_server_new(port, cfg.dist_dir, cfg.output_binary)
     srv.live_reload = watch
-    let mut watch_dirs: vector[string] = []
+    let watch_dirs: vector[string] = []
     watch_dirs.push(cfg.site_dir)
     let mut ifd: i32 = -1
     if watch == 1:
@@ -183,7 +184,7 @@ fn cli_run_serve(cfg: SsgConfig, port: int, watch: int) -> int:
                     builder_run_all(cfg)
                     srv.reload_token = cur_sig
                     msg := "event: reload\ndata: " + cur_sig + "\n\n"
-                    let mut kept: vector[i32] = []
+                    let kept: vector[i32] = []
                     let mut si: int = 0
                     while si < len(sse_fds):
                         sfd := sse_fds[si]
@@ -220,7 +221,7 @@ fn cli_run_serve(cfg: SsgConfig, port: int, watch: int) -> int:
     net_close(lfd)
     return 0
 
-fn cli_run_bench(page_count: int, on_disk: int) -> int:
+fn cli_run_bench(page_count: int, on_disk: int, n_threads: int = 12) -> int:
     cfg := config_default()
     tr := builder_init_templates(cfg)
     islands := islands_registry_new()
@@ -235,11 +236,16 @@ fn cli_run_bench(page_count: int, on_disk: int) -> int:
         sample_md := "---\ntitle: Disk Bench Page\nauthor: Cluster Bench\ndate: 2026-11-27\ntags: [perf, bench, cluster]\n---\n\n# Performance Test\n\nBenchmarking real disk compilation in pure Cluster.\n\n```cluster\nfn sum(n: int) -> int:\n    return n * (n + 1) / 2\n```\n"
         let mut gi: int = 0
         while gi < page_count:
-            file_write(ssg_path_join(bsite, "page_" + str(gi) + ".md"), sample_md)
-            gi = gi + 1
+            arena:
+                let mut end_g: int = gi + 256
+                if end_g > page_count:
+                    end_g = page_count
+                while gi < end_g:
+                    file_write(ssg_path_join(bsite, "page_" + str(gi) + ".md"), sample_md)
+                    gi = gi + 1
         cfg.site_dir = ssg_path_join(broot, "site")
         cfg.dist_dir = bdist
-        cfg.threads = 4
+        cfg.threads = n_threads
         t0 := ssg_clock_us()
         rep := builder_run_all(cfg)
         t1 := ssg_clock_us()
@@ -275,7 +281,7 @@ fn cli_run_bench(page_count: int, on_disk: int) -> int:
         arena:
             fm := fm_parse_document(sample)
             mr := md_parse_and_render(fm.body)
-            html := template_v2_render(tr, "default", mr.html, vars, ctx)
+            html := template_v2_render(tr, "default", mr.html, ctx.vars, ctx)
             hyd := islands_hydrate_v2(islands, mr.islands, html, 0)
             total_bytes = total_bytes + string_length(hyd)
         i = i + 1

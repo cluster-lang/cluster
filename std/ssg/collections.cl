@@ -42,7 +42,7 @@ fn _col_parse_rule_spec(col_name: string, field_name_raw: string, spec_raw: stri
 fn collections_load_schemas(site_dir: string) -> SchemaRegistry:
     let mut schemas: vector[CollectionSchema] = []
     by_name := dict[string, int]()
-    let mut candidates: vector[string] = []
+    let candidates: vector[string] = []
     candidates.push(ssg_path_join(site_dir, "content/config.toml"))
     candidates.push(ssg_path_join(site_dir, "content/config.cl"))
     candidates.push("content.config.toml")
@@ -121,7 +121,7 @@ fn _col_is_valid_date(d: string) -> int:
         i = i + 1
     return 1
 
-fn _col_validate_fields(reg: SchemaRegistry, collection: string, abs_path: string, fields: dict[string, string], title: string, author: string, date: string, tags: string, errors: vector[string]) -> int:
+fn _col_validate_fields(&reg: SchemaRegistry, collection: string, abs_path: string, &fields: dict[string, string], title: string, author: string, date: string, tags: string, &errors: vector[string]) -> int:
     if reg.by_name.has(collection) == 0:
         return 1
     sc := reg.schemas[reg.by_name[collection]]
@@ -164,8 +164,8 @@ fn _col_validate_fields(reg: SchemaRegistry, collection: string, abs_path: strin
         ri = ri + 1
     return ok
 
-fn collections_validate_doc(reg: SchemaRegistry, doc: SsgRichDoc, errors: vector[string]) -> int:
+fn collections_validate_doc(&reg: SchemaRegistry, &doc: SsgRichDoc, &errors: vector[string]) -> int:
     return _col_validate_fields(reg, doc.collection, doc.abs_path, doc.fm.fields, doc.title, doc.author, doc.date, doc.tags, errors)
 
-fn collections_validate_header(reg: SchemaRegistry, hdr: SsgPageHeader, errors: vector[string]) -> int:
+fn collections_validate_header(&reg: SchemaRegistry, &hdr: SsgPageHeader, &errors: vector[string]) -> int:
     return _col_validate_fields(reg, hdr.source.collection, hdr.source.abs_path, hdr.fm_fields, hdr.title, hdr.author, hdr.date, hdr.tags, errors)
