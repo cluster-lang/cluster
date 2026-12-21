@@ -80,3 +80,18 @@ fn strbuf_free(&b: StrBuf):
         b.buf = null
     b.len = 0
     b.cap = 0
+
+fn strbuf_take(&b: StrBuf) -> string:
+    out := strbuf_finish(b)
+    strbuf_free(b)
+    return out
+
+fn strbuf_push_float(&b: StrBuf, v: float):
+    strbuf_push(b, to_text(v))
+
+fn strbuf_eq(&b: StrBuf, s: string) -> int:
+    if b.len != len(s):
+        return 0
+    if b.len == 0:
+        return 1
+    return strbuf_finish(b) == s

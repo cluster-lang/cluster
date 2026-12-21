@@ -2,6 +2,7 @@
 // Pure Cluster wrappers over libc POSIX syscalls and compiler runtime builtins.
 
 extern fn getenv(name: ptr) -> ptr
+extern fn putenv(s: ptr) -> i32
 extern fn getcwd(buf: ptr, sz: int) -> ptr
 extern fn clock_gettime(clk_id: int, ts: ptr) -> int
 extern fn usleep(usec: int) -> int
@@ -21,6 +22,38 @@ fn sys_env_get(name: string) -> string:
     if p == null:
         return ""
     return cstr_to_str(p)
+
+fn sys_env_set(name: string, val: string) -> int:
+    kv := name + "=" + val
+    n := len(kv)
+    buf := mem_alloc(n + 1)
+    mem_copy(buf, str_cstr(kv), n)
+    ptr_write_u8(ptr_add(buf, n), 0)
+    return putenv(buf)
+
+fn sys_env_unset(name: string) -> int:
+    return sys_env_set(name, "")
+
+fn sys_random_bytes(n: int) -> vector[int]:
+    out := vector[int]()
+    if n <= 0:
+        return out
+    fd := open(str_cstr("/dev/urandom"), 0, 0)
+    if fd >= 0:
+        buf := mem_alloc(n)
+        got := read(fd, buf, n)
+        close(fd)
+        i := 0
+        while i < got:
+            list_push(out, ptr_read_u8(ptr_add(buf, i)) & 255)
+            i = i + 1
+        mem_free(buf)
+    if list_size(out) < n:
+        seed := sys_time_ns()
+        while list_size(out) < n:
+            seed = seed * 6364136223846793005 + 1442695040888963407
+            list_push(out, (seed >> 24) & 255)
+    return out
 
 fn sys_cwd() -> string:
     buf := mem_alloc(4096)
@@ -53,6 +86,14 @@ fn sys_mono_ms() -> int:
     nsec := ptr_read(ptr_add(ts, 8))
     mem_free(ts)
     return sec * 1000 + nsec / 1000000
+
+fn sys_mono_ns() -> int:
+    ts := mem_alloc(16)
+    clock_gettime(1, ts)
+    sec := ptr_read(ts)
+    nsec := ptr_read(ptr_add(ts, 8))
+    mem_free(ts)
+    return sec * 1000000000 + nsec
 
 fn sys_sleep_ms(ms: int):
     if ms > 0:
@@ -103,6 +144,14 @@ fn sys_posix_write(fd: i32, buf: ptr, n: int) -> int:
 
 fn sys_posix_close(fd: i32) -> i32:
     return close(fd)
+
+fn sys_file_size(path: string) -> int:
+    fd := sys_posix_open_ro(path)
+    if fd < 0:
+        return -1
+    sz := sys_posix_lseek(fd, 0, 2)
+    sys_posix_close(fd)
+    return sz
 
 fn sys_posix_unlink(path: string) -> int:
     if path == "":

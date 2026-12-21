@@ -51,7 +51,9 @@ fn json_quote(s: string) -> string:
         ptr_write_u8(ptr_add(buf, k), out[(k)])
         k = k + 1
     ptr_write_u8(ptr_add(buf, sz), 0)
-    return str_from_parts(buf, sz)
+    out_s := str_from_parts(buf, sz)
+    mem_free(buf)
+    return out_s
 
 fn json_encode_int(val: int) -> string:
     return to_text(val)
@@ -250,6 +252,15 @@ fn _jp_skip_ws(src: string, n: int, pos: int) -> int:
             break
     return p
 
+fn _jp_hex_val(c: int) -> int:
+    if c >= 48 and c <= 57:
+        return c - 48
+    if c >= 65 and c <= 70:
+        return c - 55
+    if c >= 97 and c <= 102:
+        return c - 87
+    return -1
+
 fn _jp_parse_str(src: string, n: int, &pos_vec: vector[int]) -> string:
     p := pos_vec[(0)]
     if p >= n:
@@ -273,6 +284,25 @@ fn _jp_parse_str(src: string, n: int, &pos_vec: vector[int]) -> string:
             elif nx == 116: list_push(bytes, 9)
             elif nx == 98: list_push(bytes, 8)
             elif nx == 102: list_push(bytes, 12)
+            elif nx == 117 and p + 5 < n:
+                h0 := _jp_hex_val(byte_at(src, p + 2))
+                h1 := _jp_hex_val(byte_at(src, p + 3))
+                h2 := _jp_hex_val(byte_at(src, p + 4))
+                h3 := _jp_hex_val(byte_at(src, p + 5))
+                if h0 >= 0 and h1 >= 0 and h2 >= 0 and h3 >= 0:
+                    cp := (h0 << 12) | (h1 << 8) | (h2 << 4) | h3
+                    if cp < 128:
+                        list_push(bytes, cp)
+                    elif cp < 2048:
+                        list_push(bytes, 192 | (cp >> 6))
+                        list_push(bytes, 128 | (cp & 63))
+                    else:
+                        list_push(bytes, 224 | (cp >> 12))
+                        list_push(bytes, 128 | ((cp >> 6) & 63))
+                        list_push(bytes, 128 | (cp & 63))
+                    p = p + 4
+                else:
+                    list_push(bytes, 117)
             else: list_push(bytes, nx)
             p = p + 2
         else:
@@ -286,7 +316,9 @@ fn _jp_parse_str(src: string, n: int, &pos_vec: vector[int]) -> string:
         ptr_write_u8(ptr_add(buf, k), bytes[(k)])
         k = k + 1
     ptr_write_u8(ptr_add(buf, sz), 0)
-    return str_from_parts(buf, sz)
+    out := str_from_parts(buf, sz)
+    mem_free(buf)
+    return out
 
 fn _jp_parse_value(src: string, n: int, &pos_vec: vector[int], &doc: JsonDoc) -> int:
     p := _jp_skip_ws(src, n, pos_vec[(0)])
@@ -403,8 +435,12 @@ fn _jp_parse_value(src: string, n: int, &pos_vec: vector[int], &doc: JsonDoc) ->
 fn json_parse(src: string) -> JsonDoc:
     doc := JsonDoc(0, -1, "", vector[int](), vector[string](), vector[int](), vector[int](), vector[string](), vector[int]())
     pv := vector[int]()
-    list_push(pv, 0)
-    rid := _jp_parse_value(src, string_length(src), pv, doc)
+    n := string_length(src)
+    start_pos := 0
+    if n >= 3 and (byte_at(src, 0) & 255) == 239 and (byte_at(src, 1) & 255) == 187 and (byte_at(src, 2) & 255) == 191:
+        start_pos = 3
+    list_push(pv, start_pos)
+    rid := _jp_parse_value(src, n, pv, doc)
     if rid >= 0:
         doc.ok = 1
         doc.root = rid

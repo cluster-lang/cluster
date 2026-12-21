@@ -44,7 +44,7 @@ fn yaml_parse(src: string) -> YamlDoc:
     while i < list_size(lines):
         raw := _yaml_strip_comment(lines[(i)])
         trimmed := sys_str_trim(raw)
-        if trimmed == "" or trimmed == "---":
+        if trimmed == "" or trimmed == "---" or trimmed == "...":
             i = i + 1
             continue
         indent := 0
@@ -104,6 +104,40 @@ fn yaml_parse(src: string) -> YamlDoc:
             doc.lists[full_key] = arr
             doc.kv[full_key] = rest
             active_list_key = ""
+        elif rest == "|" or rest == ">":
+            is_fold := 0
+            if rest == ">":
+                is_fold = 1
+            blk := ""
+            bi := i + 1
+            blk_ind := -1
+            while bi < list_size(lines):
+                bline := lines[(bi)]
+                btrim := sys_str_trim(bline)
+                bind := 0
+                while bind < string_length(bline) and byte_at(bline, bind) == 32:
+                    bind = bind + 1
+                if btrim != "" and bind <= indent:
+                    break
+                if btrim != "":
+                    if blk_ind < 0:
+                        blk_ind = bind
+                    sub_b := bline
+                    if blk_ind <= string_length(bline):
+                        sub_b = substring(bline, blk_ind, string_length(bline) - blk_ind)
+                    if blk != "":
+                        if is_fold == 1:
+                            blk = blk + " "
+                        else:
+                            blk = blk + "\n"
+                    blk = blk + sub_b
+                elif blk != "":
+                    blk = blk + "\n"
+                bi = bi + 1
+            doc.kv[full_key] = blk
+            active_list_key = ""
+            i = bi
+            continue
         else:
             doc.kv[full_key] = _yaml_unquote(rest)
             active_list_key = ""
@@ -137,3 +171,13 @@ fn yaml_get_list(doc: YamlDoc, key: string) -> vector[string]:
     if doc.lists.has(key):
         return doc.lists[key]
     return vector[string]()
+
+fn yaml_get_bool(doc: YamlDoc, key: string, dflt: int) -> int:
+    if doc.kv.has(key) == 0:
+        return dflt
+    v := sys_str_trim(doc.kv[key])
+    if v == "true" or v == "True" or v == "TRUE" or v == "yes" or v == "1":
+        return 1
+    if v == "false" or v == "False" or v == "FALSE" or v == "no" or v == "0":
+        return 0
+    return dflt

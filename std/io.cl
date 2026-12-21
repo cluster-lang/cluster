@@ -24,21 +24,23 @@ fn io_append(path: string, content: string):
     else:
         file_write(path, content)
 
-// Delete a file from disk
-fn io_delete(path: string) -> int:
-    return sys_run("rm -f \"" + path + "\"")
+import "std/fs.cl"
 
-// Copy file from source to destination
+// Delete a file from disk (cross-platform, no shell)
+fn io_delete(path: string) -> int:
+    return remove_file(path)
+
+// Copy file from source to destination (cross-platform, no shell)
 fn io_copy(src: string, dst: string) -> int:
-    return sys_run("cp \"" + src + "\" \"" + dst + "\"")
+    return copy_file(src, dst)
 
 // Move or rename file
 fn io_move(src: string, dst: string) -> int:
     return sys_run("mv \"" + src + "\" \"" + dst + "\"")
 
-// Create directory and any missing parent directories
+// Create directory and any missing parent directories (cross-platform, no shell)
 fn io_mkdir(path: string) -> int:
-    return sys_run("mkdir -p \"" + path + "\"")
+    return ensure_dir(path)
 
 // Remove directory recursively
 fn io_rmdir(path: string) -> int:

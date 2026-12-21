@@ -245,6 +245,22 @@ extern fn zk_gpu_vram_upload(buf_id: int, t: tensor) -> int
 extern fn zk_gpu_vram_download(buf_id: int, t: tensor) -> int
 extern fn zk_gpu_vram_dispatch_vector(buf_a: int, buf_b: int, buf_c: int, n: int, bias: float) -> int
 extern fn zk_gpu_vram_dispatch_gemm(buf_a: int, buf_b: int, buf_c: int, m: int, n: int, k: int) -> int
+extern fn zk_gpu_vram_dispatch_gemm_q4(buf_a: int, buf_q: int, buf_s: int, buf_c: int, m: int, n: int, k: int) -> int
+extern fn zk_gpu_vram_dispatch_gemm_q4_bt(buf_a: int, buf_q: int, buf_s: int, buf_c: int, m: int, n: int, k: int) -> int
+extern fn zk_gpu_vram_scratch_gemm(t_a: tensor, buf_b: int, t_c: tensor, m: int, n: int, k: int) -> int
+extern fn zk_gpu_vram_scratch_gemm_q4(t_a: tensor, buf_q: int, buf_s: int, t_c: tensor, m: int, n: int, k: int, transposed: int) -> int
+extern fn zk_gpu_vram_dispatch_rmsnorm(buf_x: int, buf_w: int, buf_y: int, rows: int, dim: int, eps: float) -> int
+extern fn zk_gpu_vram_dispatch_swiglu(buf_g: int, buf_u: int, buf_o: int, n: int) -> int
+extern fn zk_gpu_vram_dispatch_adamw(buf_w: int, buf_g: int, buf_m: int, buf_v: int, n: int, lr: float, b1t: float, b2t: float) -> int
+extern fn zk_gpu_vram_dispatch_softmax_ce(buf_l: int, buf_tgt: int, buf_msk: int, buf_dl: int, buf_loss: int, tlen: int, vocab: int, inv_act: float) -> int
+extern fn zk_gpu_vram_dispatch_bf16_to_q4_t(buf_bf16: int, buf_q: int, buf_s: int, rows: int, cols: int) -> int
+extern fn zk_gpu_vram_dispatch_bf16_to_f32_pair(buf_bf16: int, buf_f: int, buf_ft: int, rows: int, cols: int) -> int
+extern fn zk_gpu_vram_dispatch_flash_attn(buf_q: int, buf_k: int, buf_v: int, buf_o: int, tlen: int, nh: int, nkvh: int, hd: int, inv_hd: float) -> int
+extern fn zk_gpu_vram_cublas_init() -> int
+extern fn zk_gpu_vram_cublas_gemm(t_a: tensor, t_b: tensor, t_c: tensor, m: int, n: int, k: int) -> int
+extern fn zk_gpu_vram_device_count() -> int
+extern fn zk_gpu_vram_set_device(idx: int) -> int
+extern fn zk_gpu_vram_upload_bytes(buf_id: int, data: ptr, byte_count: int) -> int
 extern fn zk_gpu_vram_free(buf_id: int) -> void
 
 struct GPUBinding:
@@ -293,6 +309,54 @@ fn gpu_vram_compute_vector(buf_a: GPUBinding, buf_b: GPUBinding, buf_c: GPUBindi
 
 fn gpu_vram_compute_gemm(buf_a: GPUBinding, buf_b: GPUBinding, buf_c: GPUBinding, m: int, n: int, k: int) -> int:
     return zk_gpu_vram_dispatch_gemm(buf_a.buf_id, buf_b.buf_id, buf_c.buf_id, m, n, k)
+
+fn gpu_vram_upload_bytes(binding: GPUBinding, data: ptr, byte_count: int) -> int:
+    return zk_gpu_vram_upload_bytes(binding.buf_id, data, byte_count)
+
+fn gpu_vram_compute_gemm_q4(buf_a: GPUBinding, buf_q: GPUBinding, buf_s: GPUBinding, buf_c: GPUBinding, m: int, n: int, k: int) -> int:
+    return zk_gpu_vram_dispatch_gemm_q4(buf_a.buf_id, buf_q.buf_id, buf_s.buf_id, buf_c.buf_id, m, n, k)
+
+fn gpu_vram_compute_gemm_q4_bt(buf_a: GPUBinding, buf_q: GPUBinding, buf_s: GPUBinding, buf_c: GPUBinding, m: int, n: int, k: int) -> int:
+    return zk_gpu_vram_dispatch_gemm_q4_bt(buf_a.buf_id, buf_q.buf_id, buf_s.buf_id, buf_c.buf_id, m, n, k)
+
+fn gpu_vram_compute_flash_attn(buf_q: GPUBinding, buf_k: GPUBinding, buf_v: GPUBinding, buf_o: GPUBinding, tlen: int, nh: int, nkvh: int, hd: int, inv_hd: float) -> int:
+    return zk_gpu_vram_dispatch_flash_attn(buf_q.buf_id, buf_k.buf_id, buf_v.buf_id, buf_o.buf_id, tlen, nh, nkvh, hd, inv_hd)
+
+fn gpu_vram_cublas_init() -> int:
+    return zk_gpu_vram_cublas_init()
+
+fn gpu_vram_cublas_gemm(t_a: tensor, t_b: tensor, t_c: tensor, m: int, n: int, k: int) -> int:
+    return zk_gpu_vram_cublas_gemm(t_a, t_b, t_c, m, n, k)
+
+fn gpu_vram_device_count() -> int:
+    return zk_gpu_vram_device_count()
+
+fn gpu_vram_set_device(idx: int) -> int:
+    return zk_gpu_vram_set_device(idx)
+
+fn gpu_vram_scratch_gemm(t_a: tensor, buf_b: GPUBinding, t_c: tensor, m: int, n: int, k: int) -> int:
+    return zk_gpu_vram_scratch_gemm(t_a, buf_b.buf_id, t_c, m, n, k)
+
+fn gpu_vram_scratch_gemm_q4(t_a: tensor, buf_q: GPUBinding, buf_s: GPUBinding, t_c: tensor, m: int, n: int, k: int, transposed: int) -> int:
+    return zk_gpu_vram_scratch_gemm_q4(t_a, buf_q.buf_id, buf_s.buf_id, t_c, m, n, k, transposed)
+
+fn gpu_vram_compute_rmsnorm(buf_x: GPUBinding, buf_w: GPUBinding, buf_y: GPUBinding, rows: int, dim: int, eps: float) -> int:
+    return zk_gpu_vram_dispatch_rmsnorm(buf_x.buf_id, buf_w.buf_id, buf_y.buf_id, rows, dim, eps)
+
+fn gpu_vram_compute_swiglu(buf_g: GPUBinding, buf_u: GPUBinding, buf_o: GPUBinding, n: int) -> int:
+    return zk_gpu_vram_dispatch_swiglu(buf_g.buf_id, buf_u.buf_id, buf_o.buf_id, n)
+
+fn gpu_vram_compute_adamw(buf_w: GPUBinding, buf_g: GPUBinding, buf_m: GPUBinding, buf_v: GPUBinding, n: int, lr: float, b1t: float, b2t: float) -> int:
+    return zk_gpu_vram_dispatch_adamw(buf_w.buf_id, buf_g.buf_id, buf_m.buf_id, buf_v.buf_id, n, lr, b1t, b2t)
+
+fn gpu_vram_compute_softmax_ce(buf_l: GPUBinding, buf_tgt: GPUBinding, buf_msk: GPUBinding, buf_dl: GPUBinding, buf_loss: GPUBinding, tlen: int, vocab: int, inv_act: float) -> int:
+    return zk_gpu_vram_dispatch_softmax_ce(buf_l.buf_id, buf_tgt.buf_id, buf_msk.buf_id, buf_dl.buf_id, buf_loss.buf_id, tlen, vocab, inv_act)
+
+fn gpu_vram_bf16_to_q4_t(buf_bf16: GPUBinding, buf_q: GPUBinding, buf_s: GPUBinding, rows: int, cols: int) -> int:
+    return zk_gpu_vram_dispatch_bf16_to_q4_t(buf_bf16.buf_id, buf_q.buf_id, buf_s.buf_id, rows, cols)
+
+fn gpu_vram_bf16_to_f32_pair(buf_bf16: GPUBinding, buf_f: GPUBinding, buf_ft: GPUBinding, rows: int, cols: int) -> int:
+    return zk_gpu_vram_dispatch_bf16_to_f32_pair(buf_bf16.buf_id, buf_f.buf_id, buf_ft.buf_id, rows, cols)
 
 fn gpu_vram_release(binding: GPUBinding):
     zk_gpu_vram_free(binding.buf_id)
