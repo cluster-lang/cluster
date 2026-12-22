@@ -269,6 +269,116 @@ fn sha256_bytes(msg_bytes: vector[int]) -> vector[int]:
 fn sha256(msg: string) -> string:
     return bytes_to_hex(sha256_bytes(str_to_bytes(msg)))
 
+// Zero-copy raw-pointer SHA-256 hex digest (no vector[int] allocations).
+fn sha256_ptr(p: ptr, n: int) -> string:
+    if p == null or n < 0:
+        return ""
+    mask := 4294967295
+    ktab := mem_alloc(64 * 4)
+    k_src: vector[int] = [
+        1116352408, 1899447441, 3049323471, 3921009573, 961987163, 1508970993, 2453635748, 2870763221,
+        3624381080, 310598401, 607225278, 1426881987, 1925078388, 2162078206, 2614888103, 3248222580,
+        3835390401, 4022224774, 264347078, 604807628, 770255983, 1249150122, 1555081692, 1996064986,
+        2554220882, 2821834349, 2952996808, 3210313671, 3336571891, 3584528711, 113926993, 338241895,
+        666307205, 773529912, 1294757372, 1396182291, 1695183700, 1986661051, 2177026350, 2456956037,
+        2730485921, 2820302411, 3259730800, 3345764771, 3516065817, 3600352804, 4094571909, 275423344,
+        430227734, 506948616, 659060556, 883997877, 958139571, 1322822218, 1537002063, 1747873779,
+        1955562222, 2024104815, 2227730452, 2361852424, 2428436474, 2756734187, 3204031479, 3329325298
+    ]
+    mut ki := 0
+    while ki < 64:
+        ptr_write_i32(ptr_add(ktab, ki * 4), k_src[(ki)])
+        ki = ki + 1
+
+    pad_len := ((n + 9 + 63) / 64) * 64
+    pbuf := mem_alloc(pad_len)
+    if n > 0:
+        mut ci := 0
+        while ci < n:
+            ptr_write_u8(ptr_add(pbuf, ci), ptr_read_u8(ptr_add(p, ci)))
+            ci = ci + 1
+    ptr_write_u8(ptr_add(pbuf, n), 128)
+    mut zi := n + 1
+    while zi < pad_len - 8:
+        ptr_write_u8(ptr_add(pbuf, zi), 0)
+        zi = zi + 1
+    bit_len := n * 8
+    hi := (bit_len >> 32) & mask
+    lo := bit_len & mask
+    ptr_write_u8(ptr_add(pbuf, pad_len - 8), (hi >> 24) & 255)
+    ptr_write_u8(ptr_add(pbuf, pad_len - 7), (hi >> 16) & 255)
+    ptr_write_u8(ptr_add(pbuf, pad_len - 6), (hi >> 8) & 255)
+    ptr_write_u8(ptr_add(pbuf, pad_len - 5), hi & 255)
+    ptr_write_u8(ptr_add(pbuf, pad_len - 4), (lo >> 24) & 255)
+    ptr_write_u8(ptr_add(pbuf, pad_len - 3), (lo >> 16) & 255)
+    ptr_write_u8(ptr_add(pbuf, pad_len - 2), (lo >> 8) & 255)
+    ptr_write_u8(ptr_add(pbuf, pad_len - 1), lo & 255)
+
+    w := mem_alloc(64 * 4)
+    mut h0 := 1779033703
+    mut h1 := 3144134277
+    mut h2 := 1013904242
+    mut h3 := 2773480762
+    mut h4 := 1359893119
+    mut h5 := 2600822924
+    mut h6 := 528734635
+    mut h7 := 1541459225
+
+    mut chunk := 0
+    while chunk < pad_len:
+        mut t := 0
+        while t < 16:
+            bi := chunk + t * 4
+            word := ((ptr_read_u8(ptr_add(pbuf, bi)) << 24) | (ptr_read_u8(ptr_add(pbuf, bi + 1)) << 16) | (ptr_read_u8(ptr_add(pbuf, bi + 2)) << 8) | ptr_read_u8(ptr_add(pbuf, bi + 3))) & mask
+            ptr_write_i32(ptr_add(w, t * 4), word)
+            t = t + 1
+        while t < 64:
+            w15 := ptr_read_i32(ptr_add(w, (t - 15) * 4)) & mask
+            w2 := ptr_read_i32(ptr_add(w, (t - 2) * 4)) & mask
+            w16 := ptr_read_i32(ptr_add(w, (t - 16) * 4)) & mask
+            w7 := ptr_read_i32(ptr_add(w, (t - 7) * 4)) & mask
+            s0 := rotr32(w15, 7) ^ rotr32(w15, 18) ^ (w15 >> 3)
+            s1 := rotr32(w2, 17) ^ rotr32(w2, 19) ^ (w2 >> 10)
+            ptr_write_i32(ptr_add(w, t * 4), (w16 + s0 + w7 + s1) & mask)
+            t = t + 1
+        mut a := h0; mut b := h1; mut c := h2; mut d := h3
+        mut e := h4; mut f := h5; mut g := h6; mut h := h7
+        mut i := 0
+        while i < 64:
+            S1 := rotr32(e, 6) ^ rotr32(e, 11) ^ rotr32(e, 25)
+            ch := (e & f) ^ ((e ^ mask) & g)
+            kv := ptr_read_i32(ptr_add(ktab, i * 4)) & mask
+            wv := ptr_read_i32(ptr_add(w, i * 4)) & mask
+            temp1 := (h + S1 + ch + kv + wv) & mask
+            S0 := rotr32(a, 2) ^ rotr32(a, 13) ^ rotr32(a, 22)
+            maj := (a & b) ^ (a & c) ^ (b & c)
+            temp2 := (S0 + maj) & mask
+            h = g; g = f; f = e
+            e = (d + temp1) & mask
+            d = c; c = b; b = a
+            a = (temp1 + temp2) & mask
+            i = i + 1
+        h0 = (h0 + a) & mask; h1 = (h1 + b) & mask
+        h2 = (h2 + c) & mask; h3 = (h3 + d) & mask
+        h4 = (h4 + e) & mask; h5 = (h5 + f) & mask
+        h6 = (h6 + g) & mask; h7 = (h7 + h) & mask
+        chunk = chunk + 64
+
+    mem_free(w)
+    mem_free(pbuf)
+    mem_free(ktab)
+    dig: vector[int] = [
+        (h0 >> 24) & 255, (h0 >> 16) & 255, (h0 >> 8) & 255, h0 & 255,
+        (h1 >> 24) & 255, (h1 >> 16) & 255, (h1 >> 8) & 255, h1 & 255,
+        (h2 >> 24) & 255, (h2 >> 16) & 255, (h2 >> 8) & 255, h2 & 255,
+        (h3 >> 24) & 255, (h3 >> 16) & 255, (h3 >> 8) & 255, h3 & 255,
+        (h4 >> 24) & 255, (h4 >> 16) & 255, (h4 >> 8) & 255, h4 & 255,
+        (h5 >> 24) & 255, (h5 >> 16) & 255, (h5 >> 8) & 255, h5 & 255,
+        (h6 >> 24) & 255, (h6 >> 16) & 255, (h6 >> 8) & 255, h6 & 255,
+        (h7 >> 24) & 255, (h7 >> 16) & 255, (h7 >> 8) & 255, h7 & 255
+    ]
+    return bytes_to_hex(dig)
+
 // ----------------------------------------------------------------------------
 // HMAC-SHA256 & HKDF-SHA256 (RFC 2104 / RFC 5869)
 // ----------------------------------------------------------------------------

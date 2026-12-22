@@ -1,0 +1,88 @@
+{
+  "language": "Cluster",
+  "version": "2026.12",
+  "file_extensions": [".cl", ".zk"],
+  "cli": {
+    "build_fast_native": "cl build main.cl -o app",
+    "build_llvm_release": "cl build main.cl --llvm -O3 -o app",
+    "run": "cl run main.cl"
+  },
+  "ai_model_directives": [
+    "Always use indentation + ':' for blocks (never curly braces '{ }' for function/if/loop bodies).",
+    "Always use modern Cluster syntax: omit 'let', use 'x := expr' for immutable bindings and 'mut x := expr' for mutable bindings.",
+    "Always write unquoted Python-style imports: 'import std.fs' or 'import utils.math as m' (legacy 'import \"...\"' still compiles for backwards compatibility, but do not emit it in new code).",
+    "Prefer single-expression functions 'fn f(x: int) -> int = x * 2', inline 'a if cond else b' (or 'if cond: a else: b'), and f-strings 'f\"x={x}\"'.",
+    "Never emit 'try', 'except', 'finally', or 'raise' — Cluster uses Result[T, E], Option[T], '?', and 'match'/'if let'."
+  ],
+  "syntax": {
+    "imports": {
+      "preferred": [
+        "import math_utils",
+        "import std.fs",
+        "import net.http as http",
+        "from pkg.math_helper import triple, quad",
+        "import ./local_helper"
+      ],
+      "legacy_supported": "import \"path/to/mod.cl\" as mod_alias"
+    },
+    "variables": {
+      "immutable": "x := 42",
+      "explicit_type": "x: int := 42",
+      "mutable": "mut count := 0",
+      "destructuring": "{x, y} := point",
+      "discard": "_ = compute_side_effect()",
+      "scoped_resource": "with f := open_file(\"a.txt\") => close_file(f):\n    data := read_all(f)"
+    },
+    "functions": {
+      "block_fn": "fn greet(name: string = \"world\") -> string:\n    return f\"Hello, {name}\"",
+      "single_expr_fn": "fn square(x: int) -> int = x * x",
+      "implicit_readonly_borrow": "fn sum(v: vector[int]) -> int  # read-only params are auto-borrowed with zero copy",
+      "mutable_ref_param": "fn inc(&x: int):\n    x = x + 1",
+      "lambda": "(x: int) => x * 2",
+      "decorator": "@trace\nfn compute(x: int) -> int = x + 1  # 'trace' receives (f: fn(int)->int, x: int) -> int"
+    },
+    "control_flow": {
+      "ranges": [
+        "for i in 0..10:    # exclusive 0..9",
+        "for i in 0..=10:   # inclusive 0..10",
+        "for item in items:"
+      ],
+      "inline_if_expr": "label := \"pass\" if score >= 50 else \"fail\"  # also: if score >= 50: \"pass\" else: \"fail\"",
+      "inline_match_expr": "name := match code: 200 => \"OK\", 404 => \"Not Found\", _ => \"Other\"",
+      "if_let_and_guard": "if let Opt.Some(v) = opt and v > 10:\n    print(v)\nelse:\n    print(\"none\")",
+      "null_coalescing": "val := maybe_str ?? \"default\"",
+      "pipe_operator": "res := input |> trim |> to_upper",
+      "multiline_expressions": "Expressions inside '(...)' / '[...]' or ending with '+', 'and', 'or', '??', ',', '=>', '|>' continue across lines automatically."
+    },
+    "types_and_oop": {
+      "primitives": ["int", "i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "f32", "float", "bool", "string", "ptr", "void"],
+      "type_alias": "type UserId = int\ntype IntVec = vector[int]",
+      "const_generics": "fn scale[N: int](x: int) -> int = x * N  # call as scale[4](5)",
+      "negative_indexing": "last := items[-1]  # clean indexing: items[0], items.len, items.push(x), items.clear(), items.is_empty(), s[0..5]",
+      "string_methods": "s.len, s.is_empty(), s.contains(\"sub\"), s.trim(), s.lower(), s.upper(), s.starts_with(\"a\"), s.ends_with(\"z\")",
+      "f_strings": "msg := f\"count={items.len}, last={items[-1]}\"",
+      "multiline_strings": "sql := \"\"\"SELECT *\nFROM users\"\"\"",
+      "collections": ["vector[T]", "dict[K, V]"],
+      "model_with_derive": "@derive(Clone, Debug, Json, Eq, Hash)\nmodel User:\n    id: int\n    name: string = \"anon\"",
+      "tagged_enum": "enum Shape:\n    Circle(int)\n    Rect(int, int)\n    Empty",
+      "trait_and_impl": "trait Area:\n    fn area(&self) -> int\n\nimpl Area for Circle:\n    fn area(&self) -> int = self.r * self.r * 3",
+      "dyn_trait": "fn show(s: dyn Area) -> int = s.area()\nc := Circle(r=5) as dyn Area"
+    },
+    "generators_async_comptime": {
+      "yield_generator": "fn evens(n: int) -> vector[int]:\n    for i in 0..n:\n        if i % 2 == 0:\n            yield i",
+      "async_await": "async fn fetch(url: string) -> string:\n    return await http_get(url)",
+      "comptime_and_static_assert": "comptime:\n    SIZE := 64\nstatic_assert(SIZE == 64, \"SIZE must be 64\")"
+    },
+    "bare_metal_and_systems": {
+      "attributes": ["@packed", "@align(16)", "@interrupt", "@gpu"],
+      "mmio_and_asm": ["read_volatile(addr)", "write_volatile(addr, val)", "mmio_read8(addr)", "mmio_write32(addr, val)", "asm(\"nop\")"]
+    }
+  },
+  "anti_patterns": [
+    { "wrong": "import \"std/fs.cl\"", "use": "import std.fs" },
+    { "wrong": "let x = 10", "use": "x := 10" },
+    { "wrong": "let mut x = 10", "use": "mut x := 10" },
+    { "wrong": "fn f(x: int) -> int { return x + 1 }", "use": "fn f(x: int) -> int = x + 1" },
+    { "wrong": "try: ... except e: ...", "use": "match res: Ok(v) => ..., Err(e) => ..." }
+  ]
+}

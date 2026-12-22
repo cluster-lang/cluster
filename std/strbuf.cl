@@ -6,6 +6,13 @@ model StrBuf:
     len: int
     cap: int
 
+    fn drop(&self):
+        if self.buf != null:
+            mem_free(self.buf)
+            self.buf = null
+        self.len = 0
+        self.cap = 0
+
 fn strbuf_new(init_cap: int) -> StrBuf:
     c := init_cap
     if c < 256:

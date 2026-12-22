@@ -566,6 +566,205 @@ fn zlib_compress(&data: vector[int]) -> vector[int]:
     _cmp_u32_be(out, adler32(data))
     return out
 
+fn adler32_ptr(p: ptr, n: int) -> int:
+    s1 := 1
+    s2 := 0
+    i := 0
+    while i < n:
+        s1 = (s1 + ptr_read_u8(ptr_add(p, i))) % 65521
+        s2 = (s2 + s1) % 65521
+        i = i + 1
+    return (s2 * 65536) + s1
+
+fn _pbw_push(obuf: ptr, &olen: int, &ocap: int, b: int):
+    if olen >= ocap:
+        ncap := ocap * 2
+        nbuf := mem_realloc(obuf, ncap)
+        if nbuf == null:
+            return
+        obuf = nbuf
+        ocap = ncap
+    ptr_write_u8(ptr_add(obuf, olen), b)
+    olen = olen + 1
+
+fn _pbw_bits(obuf: ptr, &olen: int, &ocap: int, &bbuf: int, &bcnt: int, val: int, nbits: int):
+    bbuf = bbuf | (val << bcnt)
+    bcnt = bcnt + nbits
+    while bcnt >= 8:
+        if olen >= ocap:
+            ncap := ocap * 2
+            nbuf := mem_realloc(obuf, ncap)
+            if nbuf == null:
+                break
+            obuf = nbuf
+            ocap = ncap
+        ptr_write_u8(ptr_add(obuf, olen), bbuf & 255)
+        olen = olen + 1
+        bbuf = bbuf >> 8
+        bcnt = bcnt - 8
+
+fn _pbw_bits_rev(obuf: ptr, &olen: int, &ocap: int, &bbuf: int, &bcnt: int, code: int, nbits: int):
+    rev := 0
+    k := 0
+    while k < nbits:
+        if ((code >> k) & 1) != 0:
+            rev = rev | (1 << (nbits - 1 - k))
+        k = k + 1
+    _pbw_bits(obuf, olen, ocap, bbuf, bcnt, rev, nbits)
+
+fn _pdef_lit(obuf: ptr, &olen: int, &ocap: int, &bbuf: int, &bcnt: int, sym: int):
+    if sym <= 143:
+        _pbw_bits_rev(obuf, olen, ocap, bbuf, bcnt, 48 + sym, 8)
+    elif sym <= 255:
+        _pbw_bits_rev(obuf, olen, ocap, bbuf, bcnt, 400 + (sym - 144), 9)
+    elif sym <= 279:
+        _pbw_bits_rev(obuf, olen, ocap, bbuf, bcnt, sym - 256, 7)
+    else:
+        _pbw_bits_rev(obuf, olen, ocap, bbuf, bcnt, 192 + (sym - 280), 8)
+
+fn _pdef_match(obuf: ptr, &olen: int, &ocap: int, &bbuf: int, &bcnt: int, len_v: int, dist_v: int):
+    mut l_sym := 257
+    mut l_extra := 0
+    mut l_ebits := 0
+    if len_v <= 10:
+        l_sym = 254 + len_v
+    elif len_v <= 18:
+        l_sym = 265 + (len_v - 11) / 2
+        l_ebits = 1
+        l_extra = (len_v - 11) & 1
+    elif len_v <= 34:
+        l_sym = 269 + (len_v - 19) / 4
+        l_ebits = 2
+        l_extra = (len_v - 19) & 3
+    elif len_v <= 66:
+        l_sym = 273 + (len_v - 35) / 8
+        l_ebits = 3
+        l_extra = (len_v - 35) & 7
+    elif len_v <= 130:
+        l_sym = 277 + (len_v - 67) / 16
+        l_ebits = 4
+        l_extra = (len_v - 67) & 15
+    elif len_v <= 257:
+        l_sym = 281 + (len_v - 131) / 32
+        l_ebits = 5
+        l_extra = (len_v - 131) & 31
+    else:
+        l_sym = 285
+    _pdef_lit(obuf, olen, ocap, bbuf, bcnt, l_sym)
+    if l_ebits > 0:
+        _pbw_bits(obuf, olen, ocap, bbuf, bcnt, l_extra, l_ebits)
+
+    mut d_sym := 0
+    mut d_extra := 0
+    mut d_ebits := 0
+    if dist_v <= 4:
+        d_sym = dist_v - 1
+    else:
+        mut v := dist_v - 1
+        mut msb := 0
+        mut tmp := v
+        while tmp > 1:
+            tmp = tmp >> 1
+            msb = msb + 1
+        d_ebits = msb - 1
+        d_sym = 2 * msb + ((v >> d_ebits) & 1)
+        d_extra = v & ((1 << d_ebits) - 1)
+    _pbw_bits_rev(obuf, olen, ocap, bbuf, bcnt, d_sym, 5)
+    if d_ebits > 0:
+        _pbw_bits(obuf, olen, ocap, bbuf, bcnt, d_extra, d_ebits)
+
+// Zero-copy raw-pointer zlib compressor (returns mem_alloc buffer; caller frees).
+fn zlib_compress_ptr(p: ptr, n: int, &out_len: int) -> ptr:
+    out_len = 0
+    if p == null or n <= 0:
+        return null
+    ocap := n + 64
+    if ocap < 256:
+        ocap = 256
+    obuf := mem_alloc(ocap)
+    if obuf == null:
+        return null
+    ptr_write_u8(obuf, 120)
+    ptr_write_u8(ptr_add(obuf, 1), 156)
+    olen := 2
+
+    if n < 8:
+        ptr_write_u8(ptr_add(obuf, olen), 1)
+        ptr_write_u8(ptr_add(obuf, olen + 1), n & 255)
+        ptr_write_u8(ptr_add(obuf, olen + 2), (n >> 8) & 255)
+        nc := 65535 - n
+        ptr_write_u8(ptr_add(obuf, olen + 3), nc & 255)
+        ptr_write_u8(ptr_add(obuf, olen + 4), (nc >> 8) & 255)
+        olen = olen + 5
+        k := 0
+        while k < n:
+            ptr_write_u8(ptr_add(obuf, olen + k), ptr_read_u8(ptr_add(p, k)))
+            k = k + 1
+        olen = olen + n
+    else:
+        bbuf := 0
+        bcnt := 0
+        _pbw_bits(obuf, olen, ocap, bbuf, bcnt, 1, 1)
+        _pbw_bits(obuf, olen, ocap, bbuf, bcnt, 1, 2)
+
+        htab := mem_alloc(4096 * 4)
+        hi := 0
+        while hi < 4096:
+            ptr_write_i32(ptr_add(htab, hi * 4), 0)
+            hi = hi + 1
+
+        i := 0
+        while i < n:
+            best_len := 0
+            best_dist := 0
+            if i + 3 <= n:
+                b0 := ptr_read_u8(ptr_add(p, i))
+                b1 := ptr_read_u8(ptr_add(p, i + 1))
+                b2 := ptr_read_u8(ptr_add(p, i + 2))
+                h := ((b0 * 131071) ^ (b1 * 8191) ^ b2) & 4095
+                prev1 := ptr_read_i32(ptr_add(htab, h * 4))
+                ptr_write_i32(ptr_add(htab, h * 4), i + 1)
+                if prev1 > 0:
+                    prev := prev1 - 1
+                    dist := i - prev
+                    if dist >= 1 and dist <= 32768:
+                        max_l := n - i
+                        if max_l > 258:
+                            max_l = 258
+                        ml := 0
+                        while ml < max_l and ptr_read_u8(ptr_add(p, prev + ml)) == ptr_read_u8(ptr_add(p, i + ml)):
+                            ml = ml + 1
+                        if ml >= 3:
+                            best_len = ml
+                            best_dist = dist
+            if best_len >= 3:
+                _pdef_match(obuf, olen, ocap, bbuf, bcnt, best_len, best_dist)
+                step := 1
+                while step < best_len and i + step + 3 <= n:
+                    s0 := ptr_read_u8(ptr_add(p, i + step))
+                    s1 := ptr_read_u8(ptr_add(p, i + step + 1))
+                    s2 := ptr_read_u8(ptr_add(p, i + step + 2))
+                    hs := ((s0 * 131071) ^ (s1 * 8191) ^ s2) & 4095
+                    ptr_write_i32(ptr_add(htab, hs * 4), i + step + 1)
+                    step = step + 1
+                i = i + best_len
+            else:
+                _pdef_lit(obuf, olen, ocap, bbuf, bcnt, ptr_read_u8(ptr_add(p, i)))
+                i = i + 1
+
+        mem_free(htab)
+        _pdef_lit(obuf, olen, ocap, bbuf, bcnt, 256)
+        if bcnt > 0:
+            _pbw_push(obuf, olen, ocap, bbuf & 255)
+
+    ad := adler32_ptr(p, n)
+    _pbw_push(obuf, olen, ocap, (ad >> 24) & 255)
+    _pbw_push(obuf, olen, ocap, (ad >> 16) & 255)
+    _pbw_push(obuf, olen, ocap, (ad >> 8) & 255)
+    _pbw_push(obuf, olen, ocap, ad & 255)
+    out_len = olen
+    return obuf
+
 fn zlib_decompress(&zl: vector[int]) -> vector[int]:
     n := list_size(zl)
     if n < 6:
@@ -583,6 +782,174 @@ fn zlib_decompress(&zl: vector[int]) -> vector[int]:
     if adler32(raw) != exp_adl:
         return vector[int]()
     return raw
+
+fn _pbr_read(src_p: ptr, src_len: int, &spos: int, &bbuf: int, &bcnt: int, nbits: int) -> int:
+    while bcnt < nbits:
+        if spos >= src_len:
+            return 0
+        bbuf = bbuf | (ptr_read_u8(ptr_add(src_p, spos)) << bcnt)
+        spos = spos + 1
+        bcnt = bcnt + 8
+    v := bbuf & ((1 << nbits) - 1)
+    bbuf = bbuf >> nbits
+    bcnt = bcnt - nbits
+    return v
+
+fn _phuff_decode(src_p: ptr, src_len: int, &spos: int, &bbuf: int, &bcnt: int, &counts: vector[int], &syms: vector[int]) -> int:
+    mut code := 0
+    mut first := 0
+    mut index := 0
+    mut length := 1
+    while length <= 15:
+        code = code | _pbr_read(src_p, src_len, spos, bbuf, bcnt, 1)
+        cnt := counts[(length)]
+        if code - cnt < first:
+            return syms[(index + (code - first))]
+        index = index + cnt
+        first = (first + cnt) * 2
+        code = code * 2
+        length = length + 1
+    return -1
+
+fn _pdef_decode_block(src_p: ptr, src_len: int, &spos: int, &bbuf: int, &bcnt: int, dst_p: ptr, dst_cap: int, &dlen: int, &ll_cnt: vector[int], &ll_sym: vector[int], &d_cnt: vector[int], &d_sym: vector[int]) -> int:
+    l_base := [3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258]
+    l_extra := [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0]
+    d_base := [1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577]
+    d_extra := [0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13]
+    while 1 == 1:
+        sym := _phuff_decode(src_p, src_len, spos, bbuf, bcnt, ll_cnt, ll_sym)
+        if sym < 0:
+            return -1
+        if sym < 256:
+            if dlen < dst_cap:
+                ptr_write_u8(ptr_add(dst_p, dlen), sym)
+                dlen = dlen + 1
+        elif sym == 256:
+            return 0
+        else:
+            li := sym - 257
+            if li < 0 or li > 28:
+                return -1
+            mlen := l_base[(li)] + _pbr_read(src_p, src_len, spos, bbuf, bcnt, l_extra[(li)])
+            dsym := _phuff_decode(src_p, src_len, spos, bbuf, bcnt, d_cnt, d_sym)
+            if dsym < 0 or dsym > 29:
+                return -1
+            dist := d_base[(dsym)] + _pbr_read(src_p, src_len, spos, bbuf, bcnt, d_extra[(dsym)])
+            mut k := 0
+            while k < mlen:
+                b := if dlen - dist >= 0: ptr_read_u8(ptr_add(dst_p, dlen - dist)) else: 0
+                if dlen < dst_cap:
+                    ptr_write_u8(ptr_add(dst_p, dlen), b)
+                    dlen = dlen + 1
+                k = k + 1
+    return 0
+
+// Zero-copy raw-pointer zlib decompressor (returns decompressed byte count, or -1 on error).
+fn zlib_decompress_ptr(src_p: ptr, src_len: int, dst_p: ptr, dst_cap: int) -> int:
+    if src_p == null or dst_p == null or src_len < 6:
+        return -1
+    cmf := ptr_read_u8(src_p)
+    flg := ptr_read_u8(ptr_add(src_p, 1))
+    if (cmf & 15) != 8 or ((cmf * 256 + flg) % 31) != 0:
+        return -1
+    mut spos := 2
+    if (flg & 32) != 0:
+        spos = spos + 4
+    mut bbuf := 0
+    mut bcnt := 0
+    mut dlen := 0
+    mut bfinal := 0
+    while bfinal == 0:
+        bfinal = _pbr_read(src_p, src_len, spos, bbuf, bcnt, 1)
+        btype := _pbr_read(src_p, src_len, spos, bbuf, bcnt, 2)
+        if btype == 0:
+            drop := bcnt & 7
+            bbuf = bbuf >> drop
+            bcnt = bcnt - drop
+            while bcnt >= 8:
+                spos = spos - 1
+                bcnt = bcnt - 8
+            bbuf = 0
+            if spos + 4 > src_len:
+                return -1
+            ln := ptr_read_u8(ptr_add(src_p, spos)) | (ptr_read_u8(ptr_add(src_p, spos + 1)) << 8)
+            nln := ptr_read_u8(ptr_add(src_p, spos + 2)) | (ptr_read_u8(ptr_add(src_p, spos + 3)) << 8)
+            spos = spos + 4
+            if (ln ^ 65535) != nln or spos + ln > src_len:
+                return -1
+            mut i := 0
+            while i < ln:
+                if dlen < dst_cap:
+                    ptr_write_u8(ptr_add(dst_p, dlen), ptr_read_u8(ptr_add(src_p, spos + i)))
+                    dlen = dlen + 1
+                i = i + 1
+            spos = spos + ln
+        elif btype == 1:
+            ll_len := vector[int]()
+            mut i := 0
+            while i <= 143: list_push(ll_len, 8); i = i + 1
+            while i <= 255: list_push(ll_len, 9); i = i + 1
+            while i <= 279: list_push(ll_len, 7); i = i + 1
+            while i <= 287: list_push(ll_len, 8); i = i + 1
+            d_len := vector[int]()
+            i = 0
+            while i < 32: list_push(d_len, 5); i = i + 1
+            ll_c := vector[int](); ll_s := vector[int]()
+            d_c := vector[int](); d_s := vector[int]()
+            _huff_build(ll_len, 288, ll_c, ll_s)
+            _huff_build(d_len, 32, d_c, d_s)
+            if _pdef_decode_block(src_p, src_len, spos, bbuf, bcnt, dst_p, dst_cap, dlen, ll_c, ll_s, d_c, d_s) < 0:
+                return -1
+        elif btype == 2:
+            hlit := _pbr_read(src_p, src_len, spos, bbuf, bcnt, 5) + 257
+            hdist := _pbr_read(src_p, src_len, spos, bbuf, bcnt, 5) + 1
+            hclen := _pbr_read(src_p, src_len, spos, bbuf, bcnt, 4) + 4
+            cl_ord := [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15]
+            cl_lens := vector[int]()
+            mut i := 0
+            while i < 19: list_push(cl_lens, 0); i = i + 1
+            i = 0
+            while i < hclen:
+                cl_lens[(cl_ord[(i)])] = _pbr_read(src_p, src_len, spos, bbuf, bcnt, 3)
+                i = i + 1
+            cl_c := vector[int](); cl_s := vector[int]()
+            _huff_build(cl_lens, 19, cl_c, cl_s)
+            all_lens := vector[int]()
+            total_c := hlit + hdist
+            while list_size(all_lens) < total_c:
+                sym := _phuff_decode(src_p, src_len, spos, bbuf, bcnt, cl_c, cl_s)
+                if sym < 0:
+                    return -1
+                if sym < 16:
+                    list_push(all_lens, sym)
+                elif sym == 16:
+                    rep := _pbr_read(src_p, src_len, spos, bbuf, bcnt, 2) + 3
+                    prev := if list_size(all_lens) > 0: all_lens[(list_size(all_lens) - 1)] else: 0
+                    mut r := 0
+                    while r < rep: list_push(all_lens, prev); r = r + 1
+                elif sym == 17:
+                    rep := _pbr_read(src_p, src_len, spos, bbuf, bcnt, 3) + 3
+                    mut r := 0
+                    while r < rep: list_push(all_lens, 0); r = r + 1
+                else:
+                    rep := _pbr_read(src_p, src_len, spos, bbuf, bcnt, 7) + 11
+                    mut r := 0
+                    while r < rep: list_push(all_lens, 0); r = r + 1
+            ll_len := vector[int]()
+            i = 0
+            while i < hlit: list_push(ll_len, all_lens[(i)]); i = i + 1
+            d_len := vector[int]()
+            i = 0
+            while i < hdist: list_push(d_len, all_lens[(hlit + i)]); i = i + 1
+            ll_c := vector[int](); ll_s := vector[int]()
+            d_c := vector[int](); d_s := vector[int]()
+            _huff_build(ll_len, hlit, ll_c, ll_s)
+            _huff_build(d_len, hdist, d_c, d_s)
+            if _pdef_decode_block(src_p, src_len, spos, bbuf, bcnt, dst_p, dst_cap, dlen, ll_c, ll_s, d_c, d_s) < 0:
+                return -1
+        else:
+            return -1
+    return dlen
 
 // --- RFC 8878 Zstandard Frame Codec (Magic 0xFD2FB528, RLE/Raw Blocks) ---
 fn zstd_compress(&data: vector[int]) -> vector[int]:
