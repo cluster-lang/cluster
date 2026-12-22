@@ -95,6 +95,146 @@ fn hex_to_bytes(h: string) -> vector[int]:
         i = i + 2
     return out
 
+fn _hex_char_code(n: int) -> int:
+    if n < 10: return 48 + n
+    return 87 + n
+
+fn hex_encode_ptr(p: ptr, n: int) -> string:
+    if p == null or n <= 0:
+        return ""
+    buf := mem_alloc(n * 2)
+    i := 0
+    while i < n:
+        v := ptr_read_u8(ptr_add(p, i))
+        ptr_write_u8(ptr_add(buf, i * 2), _hex_char_code((v >> 4) & 15))
+        ptr_write_u8(ptr_add(buf, i * 2 + 1), _hex_char_code(v & 15))
+        i = i + 1
+    out := str_from_parts(buf, n * 2)
+    mem_free(buf)
+    return out
+
+fn hex_decode_ptr(h: string, out_len_ptr: ptr) -> ptr:
+    n := string_length(h)
+    olen := n / 2
+    if out_len_ptr != null:
+        ptr_write(out_len_ptr, olen)
+    if olen <= 0:
+        return null
+    buf := mem_alloc(olen)
+    i := 0
+    while i < olen:
+        v := (_hex_val(byte_at(h, i * 2)) << 4) | _hex_val(byte_at(h, i * 2 + 1))
+        ptr_write_u8(ptr_add(buf, i), v)
+        i = i + 1
+    return buf
+
+fn _b64_enc_char(v: int) -> int:
+    if v < 26: return 65 + v
+    if v < 52: return 97 + (v - 26)
+    if v < 62: return 48 + (v - 52)
+    if v == 62: return 43
+    return 47
+
+fn _b64_dec_val(c: int) -> int:
+    if c >= 65 and c <= 90: return c - 65
+    if c >= 97 and c <= 122: return c - 97 + 26
+    if c >= 48 and c <= 57: return c - 48 + 52
+    if c == 43: return 62
+    if c == 47: return 63
+    return -1
+
+fn base64_encode_ptr(p: ptr, n: int) -> string:
+    if p == null or n <= 0:
+        return ""
+    olen := ((n + 2) / 3) * 4
+    buf := mem_alloc(olen)
+    i := 0
+    j := 0
+    while i < n:
+        b0 := ptr_read_u8(ptr_add(p, i))
+        b1 := if i + 1 < n: ptr_read_u8(ptr_add(p, i + 1)) else: 0
+        b2 := if i + 2 < n: ptr_read_u8(ptr_add(p, i + 2)) else: 0
+        t := (b0 << 16) | (b1 << 8) | b2
+        ptr_write_u8(ptr_add(buf, j), _b64_enc_char((t >> 18) & 63))
+        ptr_write_u8(ptr_add(buf, j + 1), _b64_enc_char((t >> 12) & 63))
+        ptr_write_u8(ptr_add(buf, j + 2), if i + 1 < n: _b64_enc_char((t >> 6) & 63) else: 61)
+        ptr_write_u8(ptr_add(buf, j + 3), if i + 2 < n: _b64_enc_char(t & 63) else: 61)
+        i = i + 3
+        j = j + 4
+    out := str_from_parts(buf, olen)
+    mem_free(buf)
+    return out
+
+fn base64_decode_ptr(b64: string, out_len_ptr: ptr) -> ptr:
+    n := string_length(b64)
+    if n <= 0:
+        if out_len_ptr != null: ptr_write(out_len_ptr, 0)
+        return null
+    max_len := ((n + 3) / 4) * 3
+    buf := mem_alloc(max_len)
+    i := 0
+    j := 0
+    while i + 3 < n:
+        c0 := byte_at(b64, i)
+        c1 := byte_at(b64, i + 1)
+        c2 := byte_at(b64, i + 2)
+        c3 := byte_at(b64, i + 3)
+        v0 := _b64_dec_val(c0)
+        v1 := _b64_dec_val(c1)
+        v2 := if c2 == 61: 0 else: _b64_dec_val(c2)
+        v3 := if c3 == 61: 0 else: _b64_dec_val(c3)
+        if v0 >= 0 and v1 >= 0:
+            t := (v0 << 18) | (v1 << 12) | ((if v2 < 0: 0 else: v2) << 6) | (if v3 < 0: 0 else: v3)
+            ptr_write_u8(ptr_add(buf, j), (t >> 16) & 255)
+            j = j + 1
+            if c2 != 61 and v2 >= 0:
+                ptr_write_u8(ptr_add(buf, j), (t >> 8) & 255)
+                j = j + 1
+            if c3 != 61 and v3 >= 0:
+                ptr_write_u8(ptr_add(buf, j), t & 255)
+                j = j + 1
+        i = i + 4
+    if out_len_ptr != null:
+        ptr_write(out_len_ptr, j)
+    return buf
+
+fn hmac_sha256_ptr(key_p: ptr, key_n: int, msg_p: ptr, msg_n: int) -> string:
+    kbuf := mem_alloc(64)
+    i := 0
+    while i < 64:
+        ptr_write_u8(ptr_add(kbuf, i), 0)
+        i = i + 1
+    if key_p != null and key_n > 64:
+        kh := sha256_ptr(key_p, key_n)
+        kh_p := hex_decode_ptr(kh, null)
+        if kh_p != null:
+            mem_copy(kbuf, kh_p, 32)
+            mem_free(kh_p)
+    elif key_p != null and key_n > 0:
+        mem_copy(kbuf, key_p, key_n)
+    ibuf := mem_alloc(64 + (if msg_n > 0: msg_n else: 0))
+    i = 0
+    while i < 64:
+        ptr_write_u8(ptr_add(ibuf, i), ptr_read_u8(ptr_add(kbuf, i)) ^ 54)
+        i = i + 1
+    if msg_p != null and msg_n > 0:
+        mem_copy(ptr_add(ibuf, 64), msg_p, msg_n)
+    inner_hex := sha256_ptr(ibuf, 64 + (if msg_n > 0: msg_n else: 0))
+    mem_free(ibuf)
+    obuf := mem_alloc(96)
+    i = 0
+    while i < 64:
+        ptr_write_u8(ptr_add(obuf, i), ptr_read_u8(ptr_add(kbuf, i)) ^ 92)
+        i = i + 1
+    mem_free(kbuf)
+    in_p := hex_decode_ptr(inner_hex, null)
+    if in_p != null:
+        mem_copy(ptr_add(obuf, 64), in_p, 32)
+        mem_free(in_p)
+    res := sha256_ptr(obuf, 96)
+    mem_free(obuf)
+    return res
+
 fn sha1(msg: string) -> string:
     mask := 4294967295
     mlen := len(msg)
