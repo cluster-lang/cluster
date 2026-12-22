@@ -887,13 +887,23 @@ fn zlib_decompress_ptr(src_p: ptr, src_len: int, dst_p: ptr, dst_cap: int) -> in
         elif btype == 1:
             ll_len := vector[int]()
             mut i := 0
-            while i <= 143: list_push(ll_len, 8); i = i + 1
-            while i <= 255: list_push(ll_len, 9); i = i + 1
-            while i <= 279: list_push(ll_len, 7); i = i + 1
-            while i <= 287: list_push(ll_len, 8); i = i + 1
+            while i <= 143:
+                list_push(ll_len, 8)
+                i = i + 1
+            while i <= 255:
+                list_push(ll_len, 9)
+                i = i + 1
+            while i <= 279:
+                list_push(ll_len, 7)
+                i = i + 1
+            while i <= 287:
+                list_push(ll_len, 8)
+                i = i + 1
             d_len := vector[int]()
             i = 0
-            while i < 32: list_push(d_len, 5); i = i + 1
+            while i < 32:
+                list_push(d_len, 5)
+                i = i + 1
             ll_c := vector[int](); ll_s := vector[int]()
             d_c := vector[int](); d_s := vector[int]()
             _huff_build(ll_len, 288, ll_c, ll_s)
@@ -907,7 +917,9 @@ fn zlib_decompress_ptr(src_p: ptr, src_len: int, dst_p: ptr, dst_cap: int) -> in
             cl_ord := [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15]
             cl_lens := vector[int]()
             mut i := 0
-            while i < 19: list_push(cl_lens, 0); i = i + 1
+            while i < 19:
+                list_push(cl_lens, 0)
+                i = i + 1
             i = 0
             while i < hclen:
                 cl_lens[(cl_ord[(i)])] = _pbr_read(src_p, src_len, spos, bbuf, bcnt, 3)
@@ -926,21 +938,31 @@ fn zlib_decompress_ptr(src_p: ptr, src_len: int, dst_p: ptr, dst_cap: int) -> in
                     rep := _pbr_read(src_p, src_len, spos, bbuf, bcnt, 2) + 3
                     prev := if list_size(all_lens) > 0: all_lens[(list_size(all_lens) - 1)] else: 0
                     mut r := 0
-                    while r < rep: list_push(all_lens, prev); r = r + 1
+                    while r < rep:
+                        list_push(all_lens, prev)
+                        r = r + 1
                 elif sym == 17:
                     rep := _pbr_read(src_p, src_len, spos, bbuf, bcnt, 3) + 3
                     mut r := 0
-                    while r < rep: list_push(all_lens, 0); r = r + 1
+                    while r < rep:
+                        list_push(all_lens, 0)
+                        r = r + 1
                 else:
                     rep := _pbr_read(src_p, src_len, spos, bbuf, bcnt, 7) + 11
                     mut r := 0
-                    while r < rep: list_push(all_lens, 0); r = r + 1
+                    while r < rep:
+                        list_push(all_lens, 0)
+                        r = r + 1
             ll_len := vector[int]()
             i = 0
-            while i < hlit: list_push(ll_len, all_lens[(i)]); i = i + 1
+            while i < hlit:
+                list_push(ll_len, all_lens[(i)])
+                i = i + 1
             d_len := vector[int]()
             i = 0
-            while i < hdist: list_push(d_len, all_lens[(hlit + i)]); i = i + 1
+            while i < hdist:
+                list_push(d_len, all_lens[(hlit + i)])
+                i = i + 1
             ll_c := vector[int](); ll_s := vector[int]()
             d_c := vector[int](); d_s := vector[int]()
             _huff_build(ll_len, hlit, ll_c, ll_s)
